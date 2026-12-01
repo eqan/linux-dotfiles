@@ -13,11 +13,11 @@ sudo timedatectl set-timezone Europe/Paris
 
 sudo pacman -S --needed --noconfirm \
 	base-devel git github-cli rsync curl networkmanager \
-	neovim rust-analyzer \
+	neovim rust-analyzer tectonic groff lowdown zathura zathura-pdf-mupdf \
 	zsh zsh-autosuggestions zsh-completions \
 	gnupg isync lynx msmtp neomutt pass urlview translate-shell ghostscript poppler \
 	bluez bluez-utils power-profiles-daemon gammastep \
-	intel-media-driver libva-utils \
+	intel-media-driver libva-utils libjpeg-turbo \
 	ly os-prober \
 	mpv ffmpeg ffmpegthumbnailer chafa bat ueberzugpp v4l-utils \
 	pipewire pipewire-pulse pipewire-audio wireplumber libnotify \
@@ -35,6 +35,7 @@ fi
 yay -S --needed \
 	mutt-wizard \
 	zen-browser-bin \
+	oxipng pngquant jpegoptim qpdf \
 	xdg-desktop-portal-termfilechooser-hunkyburrito-git
 
 mkdir -p "$home_dir/.config" "$home_dir/.local"
@@ -42,7 +43,10 @@ cp -a "$repo_dir/.config/." "$home_dir/.config/"
 cp -a "$repo_dir/.local/." "$home_dir/.local/"
 cp -a "$repo_dir/.xprofile" "$repo_dir/.zprofile" "$repo_dir/.zshenv" "$home_dir/"
 chmod 755 "$home_dir/.config/x210ai/x210ai-power"
+"$home_dir/.config/larbs/install-docxy"
+nvim --headless '+PlugInstall --sync' +qa
 "$home_dir/.config/larbs/install-glues-minimal"
+"$home_dir/.config/larbs/install-zen-mods" --enable
 
 # Keep lf ordered by newest modification time, with the timestamp visible.
 lf_config="$home_dir/.config/lf/lfrc"

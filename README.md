@@ -26,7 +26,14 @@ and machine-specific login and boot setup.
   `~/.glues/config`. Existing CSV settings are migrated on first launch.
 - **Zen Browser:** installed from the AUR and launched through a wrapper that
   uses the system D-Bus and XDG portal. The Zen profile sets Roboto fonts,
-  hardware rendering, cache limits, and reduced telemetry.
+  hardware rendering, cache limits, and reduced telemetry. Bootstrap installs
+  and enables Tab Numbers and Better Unloaded Tabs in every existing Zen
+  profile. Tab Numbers show the active tab order in compact sidebars, including
+  pinned tabs; Better Unloaded Tabs dims discarded tabs. The Zen launcher adds
+  the mods to profiles created since its previous run while respecting a mod
+  you turn off in Zen; a profile created on Zen's first launch receives them
+  on the next launcher run. Sources: [Tab Numbers](https://zen-browser.app/mods/22c9ec3b-7c62-46ae-991f-c8fff5046829/),
+  [Better Unloaded Tabs](https://zen-browser.app/mods/f7c71d9a-bce2-420f-ae44-a64bd92975ab/).
 - **Terminal file selection:** browser upload and download dialogs use
   `xdg-desktop-portal-termfilechooser`, which opens `lf` in a floating `st`
   window. The default `inode/directory` application also opens `lf` in `st`.
@@ -162,6 +169,16 @@ The Gmail special-folder shortcuts are `gd` (Drafts), `gj` (Spam/Junk), `gt`
 (Trash), `gs` (Sent), and `ga` (All Mail/Archive). Gmail’s All Mail contains
 messages also labeled Inbox or Sent, so enabling it creates intentional local
 duplicates; it is required for a complete Archive view.
+Threads are expanded by default, with recently active threads and their newest
+replies first. The index uses NeoMutt's author/recipient field to label sent
+messages `To:` and incoming messages `From:`, removes repeated reply/forward
+prefixes from displayed subjects, and uses a narrow tree so deep threads remain
+readable. `Enter` opens the conversation viewer on its newest message; `F4`
+opens the selected email in NeoMutt's regular pager. The `%Z` status column
+clears the unread marker as soon as you open a message. In the regular pager,
+`T` hides deeper quoted text while preserving one quote level; `S` skips to the
+next unquoted section. Press `Esc` then `V` to toggle collapse or expansion of
+all threads.
 
 Neomutt uses the included Gruvbox Dark palette, matching the terminal and dwm
 colors. It colors new, flagged, and tagged messages distinctly and keeps the
@@ -195,16 +212,19 @@ use it only for messages you are comfortable translating online.
 
 Press `F6` in the index or message pager to copy the selected email's readable
 authored content; quoted reply lines and their attribution are removed. Press
-`F7` in the index or open message pager to browse that conversation in a
-thread-only view. The selected message is highlighted; `j`/`k` or the arrow
-keys move through replies and their nested `>`-quoted emails, and `F6` copies
-the highlighted content without the quote prefixes. Press `q` to
-return to the index or the same open message where you started. The normal
-message pager does not show extra index rows. This uses NeoMutt's already
-loaded thread without scanning the account Maildir, and restores any messages
-you had tagged before opening the viewer. Lowercase `v` continues to open
-attachments. From the index or pager, press `Esc` then `F6` to copy the whole
-response thread, with sender, date, and subject labels.
+`F7` in the index or open message pager to open the conversation viewer. It
+starts on the newest email, shows sent messages as `To:` and received messages
+as `From:`, and displays the new response without the old quoted history. Press
+`t` to show or hide that history; nested quoted replies are shown as separate
+selectable entries with their `>` prefixes removed. HTML blockquotes and
+RFC 3676 `format=flowed` text are normalized so quoted replies use the same
+navigation in both formats. `j`/`k` or the arrow keys move through emails and
+quoted replies, and `F6` copies the selected content without quote prefixes.
+Press `q` to return to the index or the same open message where you started.
+The viewer reads the thread NeoMutt already loaded and restores your previous
+tags. Lowercase `v` continues to open attachments. From the index or pager,
+press `Esc` then `F6` to copy the whole response thread, with sender, date, and
+subject labels.
 In Links mode, `F6` copies the rendered message text, including job
 work-arrangement annotations; lowercase `c` still copies only the selected
 URL.
@@ -336,6 +356,58 @@ Chafa remains the fallback outside X11, and text previews use `bat`. The
 `file.desktop` entry and the portal file chooser both launch `lfub` so they use
 the same preview path.
 
+Modern Word `.docx` files get a text preview through Docxy's Markdown export.
+The converted preview is cached by file metadata, so revisiting a document is
+fast. Open a document with `docxy file.docx` to edit it; Vim mode is enabled by
+the default launcher. The lf preview shows document text, not Word's page layout.
+
+## File compression
+
+Run `compress path/to/file` and press Tab for supported file completion. The
+command writes a sibling copy such as `photo_compressed.jpg` and never changes
+the source. It supports PNG, JPEG, and PDF. Without a size target, compression
+is lossless: PNG metadata is retained, JPEG image data and markers are
+preserved, and qpdf rewrites PDF streams and objects without downsampling
+embedded images.
+
+Use `--size` to request a hard maximum output size:
+
+```sh
+compress --size 2MB photo.jpg
+compress --size 2MiB document.pdf
+compress -s 750KB image.png
+```
+
+The units are case-insensitive. `KB`/`MB`/`GB` are decimal units, while
+`KiB`/`MiB`/`GiB` are binary units; for example, `2Mb` is accepted as 2 MB
+(2,000,000 bytes). If lossless compression cannot meet the limit, the command
+uses format-specific lossy encoding and searches for the highest quality
+setting it finds that stays within the cap. It creates no output if it cannot
+meet the requested size. PNG uses pngquant's perceptual palette quantization
+at its slowest quality setting, preserves transparency, then runs oxipng;
+JPEG uses jpegoptim's target-size mode and quality controls; PDF tries qpdf
+image optimization first, then uses Ghostscript's PDF writer to downsample
+images if qpdf cannot meet the cap. qpdf recompresses images without changing
+their resolution; Ghostscript tests image resolution and JPEG quality settings
+to fit the requested size. Animated PNG is supported in lossless mode, but not
+with `--size`.
+
+The Ghostscript fallback can alter or drop PDF elements that do not appear on
+the page, such as some annotations and hyperlinks. The original remains
+untouched; review compressed scans at full size before submitting them. The
+[pdfx project](https://github.com/SriPrarabdha/pdfx) uses Ghostscript's standard
+`/printer`, `/ebook`, and `/screen` presets. This compress command uses the
+same Ghostscript engine directly, alongside qpdf, so it can honor an exact byte
+limit without adding a wrapper dependency.
+
+The bootstrap installs `oxipng`, `pngquant`, `jpegoptim`, `qpdf`,
+and `ghostscript`. The size and quality controls follow the projects'
+[pngquant](https://pngquant.org/), [Oxipng](https://github.com/oxipng/oxipng),
+[jpegoptim](https://github.com/tjko/jpegoptim),
+[qpdf](https://qpdf.readthedocs.io/en/latest/cli.html), and
+[Ghostscript](https://ghostscript.readthedocs.io/en/latest/VectorDevices.html)
+documentation.
+
 ## Neovim development setup
 
 Neovim uses its built-in terminal and LSP client, the already-installed
@@ -345,11 +417,28 @@ from the project directory without adding an agent-specific Neovim plugin.
 Rust projects use `rust-analyzer` when installed; built-in completion is
 available with `Ctrl-X Ctrl-O` in Insert mode.
 
+Use the same `,p` shortcut in each file. Preview launches switch dwm to its
+vertical tile layout so the editor and preview appear side by side. Markdown
+converts to PDF and opens in Zathura; HTML starts a local server in a new Zen
+window; LaTeX compiles with Tectonic and opens the PDF in Zathura. For LaTeX,
+`,p` also enables rebuilding after each save while that buffer is open;
+Zathura reloads the updated PDF automatically. `Ctrl-S` saves from Normal or
+Insert mode. Press `,p` again on the same HTML file to stop its server. The
+HTML server listens only on `127.0.0.1` and stops when Neovim exits.
+
+From any shell, `topdf document.md` converts Markdown, LaTeX, groff, Org, or
+R Markdown files to a sibling PDF. Add `--open` to launch the result in
+Zathura beside the terminal, for example `topdf --open report.tex`.
+
 | Key | Action |
 | --- | --- |
-| `,e` or `,n` | Open the LF sidebar; choose a file to open it in Neovim |
+| `,e` or `,n` | Toggle the LF sidebar; choose a file to open it in Neovim |
 | `,t` | Toggle the bottom shell panel |
-| `,g` | Open Vimagit to review repository changes |
+| `,g` | Toggle Vimagit Git review |
+| `,M` | Open Vimagit directly |
+| `Ctrl-S` | Save the current buffer from Normal or Insert mode |
+| `,p` | Preview Markdown/LaTeX in Zathura; LaTeX rebuilds on each save; launch HTML preview |
+| `,c` | Compile the current file; `.tex` uses Tectonic |
 | `Ctrl-\`, then `Ctrl-N` | Leave terminal input mode; use `,t` to hide the panel |
 | `,lr` | Rename the symbol under the cursor (Rust LSP) |
 | `,la` | Show available code actions (Rust LSP) |
@@ -364,7 +453,11 @@ unmodified file refresh automatically.
 
 The terminal job stays alive while its panel is hidden. LF uses its built-in
 selection output, and multi-selected files are added to Neovim's argument
-list. The bootstrap installs Neovim and `rust-analyzer` on fresh systems.
+list. The bootstrap installs Neovim, `rust-analyzer`, Lowdown, groff, Tectonic,
+Zathura, and VimTeX on fresh systems.
+Closing the last regular editor window also stops the LF and shell panel jobs
+and exits Neovim, so Git review or a utility panel cannot remain open by itself.
+Neovim still prompts before discarding any other unsaved buffers.
 
 ### Complete Neovim shortcut reference
 
@@ -380,15 +473,17 @@ abbreviations used after `:` in commands such as `:edit`, `:split`, and
 | Insert | `,,` | Leave Insert mode and jump to the next `<++>` placeholder |
 | Normal | `,f` | Toggle Goyo writing mode |
 | Normal | `,o` | Toggle English spell checking |
-| Normal | `,g` | Open Vimagit Git review |
+| Normal | `,g` | Toggle Vimagit Git review |
 | Normal | `,t` | Toggle the bottom shell terminal panel |
-| Normal | `,e` or `,n` | Open the LF file sidebar |
+| Normal | `,e` or `,n` | Toggle the LF file sidebar |
 | Normal | `,h` | Toggle the status line, ruler, and command display |
+| Normal | `,M` | Open Vimagit directly |
 | Normal | `,s` | Run `shellcheck -x` on the current file |
 | Normal | `,b` | Open `$BIB` in a vertical split |
 | Normal | `,r` | Open `$REFER` in a vertical split |
-| Normal | `,c` | Save and run the `compiler` command |
-| Normal | `,p` | Open the generated PDF or HTML with `opout` |
+| Normal | `,c` | Save and run `compiler` |
+| Normal and Insert | `Ctrl-S` | Save the current buffer |
+| Normal | `,p` | Preview by filetype; LaTeX rebuilds after each save |
 | Normal | `,v` | Open the Vimwiki index |
 | Normal | `,lr` | Rename the symbol under the cursor through Rust LSP |
 | Normal | `,la` | Show available Rust LSP code actions |
