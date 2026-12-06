@@ -25,8 +25,11 @@ and machine-specific login and boot setup.
   removes the upstream system package, and saves Git settings in
   `~/.glues/config`. Existing CSV settings are migrated on first launch.
 - **Zen Browser:** installed from the AUR and launched through a wrapper that
-  uses the system D-Bus and XDG portal. The Zen profile sets Roboto fonts,
-  hardware rendering, cache limits, and reduced telemetry. Bootstrap installs
+  uses the system D-Bus and XDG portal. The Zen profile sets Roboto for Latin
+  text, Noto Nastaliq Urdu for Arabic-script text, hardware rendering, cache
+  limits, and reduced telemetry. Direct video links use Zen's file handler so
+  they can be opened with the system MPV default instead of Zen's standalone
+  tab player. Bootstrap installs
   and enables Tab Numbers and Better Unloaded Tabs in every existing Zen
   profile. Tab Numbers show the active tab order in compact sidebars, including
   pinned tabs; Better Unloaded Tabs dims discarded tabs. The Zen launcher adds
@@ -37,15 +40,27 @@ and machine-specific login and boot setup.
 - **Terminal file selection:** browser upload and download dialogs use
   `xdg-desktop-portal-termfilechooser`, which opens `lf` in a floating `st`
   window. The default `inode/directory` application also opens `lf` in `st`.
+- **Shortcut catalog and text snippets:** `Super+F1` opens the searchable dwm shortcut list;
+  `Super+Shift+F1` opens it in Neovim. `Super+grave` opens the emoji picker, and
+  `Super+Insert` types a saved snippet. Edit `.local/share/larbs/snippets` with
+  one `label<TAB>text` entry per line.
+- **News and suspend keys:** `Super+Shift+N` opens Newsboat, and the
+  hardware sleep key suspends the system through systemd. Bootstrap
+  installs Newsboat for the shortcut.
 - **Clipboard history:** an XFixes event listener and SQLite database record
   UTF-8 text and PNG images. The searchable overlay keeps up to 300 recent,
   deduplicated entries, rejects whitespace-only text, and preserves copied
   newlines and text bytes, including while the picker is closed or another
   application is focused. The daemon and picker share the same cache path.
+  The daemon also takes over the latest clipboard selection after saving it,
+  so Ctrl+V continues to work when the copying application releases ownership;
+  if the selection is empty at daemon startup, it restores the latest saved item.
   Image data stays full-size in history; the overlay
   generates previews in the background and loads entries in pages of 50. The
   search field is focused when opened, and the overlay is sticky across dwm
-  workspaces with alternating gray rows and no entry numbering.
+  workspaces with alternating gray rows and no entry numbering. The picker and
+  paste helper are native C binaries using GTK, GdkPixbuf, and SQLite; Python
+  and ffmpeg are not started for clipboard search or image previews.
 - **Status bar:** a dark Gruvbox bar uses Roboto Mono with matching Font
   Awesome 7 solid and brand icons, evenly spaced status groups, and readable
   values for volume (including while muted), screen brightness, network,
@@ -66,7 +81,14 @@ and machine-specific login and boot setup.
 - **Bluetooth:** a dmenu controller powers the adapter, scans, pairs, trusts,
   and connects devices. A user service retries trusted devices periodically.
 - **Audio:** PipeWire provides audio; hardware media keys and dwm shortcuts
-  control volume and MPD playback.
+  control volume and MPD playback. MPD no longer starts with dwm; use
+  `mpd-start` and `mpd-stop` when you want the music daemon.
+- **AnyDesk:** its root service is disabled at startup. Run `anydesk-start` to
+  start the service and open its client; `anydesk-stop` stops the service.
+- **ROS 2 Jazzy:** the `sentinel-ros2-jazzy` Distrobox container stays stopped
+  after use. Run `ros2box` to enter its shell, or `ros2box ros2 topic list` to
+  run a ROS 2 command directly; entering it starts the container on demand.
+  Run `ros2box stop` when finished to stop the container.
 - **Power profile:** power-profiles-daemon uses `power-saver` on battery and
   `balanced` on AC through a user service. The service also switches the
   2560x1600 panel to 60 Hz on battery and 165 Hz on AC. Status-bar polling is
@@ -75,10 +97,20 @@ and machine-specific login and boot setup.
   power saving by default. Brightness refreshes on its status signal.
   Zen uses Intel's `iHD` VA-API driver for hardware video decoding when
   `intel-media-driver` is installed.
-- **Insta360 Link 2C:** the camera script configures the standard UVC controls
-  and opens a low-latency 3840×2160, 30 fps MPV view.
+- **External 4K camera:** `Super+F11` opens a low-latency 3840×2160, 30 fps MPV
+  view. `Super+Shift+C` toggles a floating 640×360 bottom-right preview that
+  stays visible across workspaces. Both prefer the Insta360 Link 2C if present,
+  then select any external UVC camera, with a `/dev/video*` fallback.
+- **Video playback:** MPV is the default handler for the video MIME types
+  declared by its desktop entry. Its FFmpeg-based decoder covers common local
+  video formats; DRM protected streams and unusual codecs may need other support.
 - **High-DPI X11 setup:** uses the native 2560×1600 panel mode, 186 DPI,
   Roboto fonts, and the modesetting driver. The X session stays uncomposited.
+- **Urdu and Arabic fonts:** `noto-fonts` provides Noto Nastaliq Urdu, Noto Sans
+  Arabic, and Noto Naskh Arabic. Fontconfig uses Roboto for Latin text and adds
+  Nastaliq/Naskh as generic Arabic-script fallbacks, including when an app does
+  not tag text as Urdu. Explicit font-family requests remain selectable. Both
+  bootstrap scripts install the package and copy the fontconfig preference.
 - **Login and boot:** LY uses the 16×32 Terminus console font. Run
   `sudo ~/.config/larbs/set-console-font` to repair or apply its console font
   without changing GRUB. The separate privileged installer configures the dwm
@@ -86,18 +118,30 @@ and machine-specific login and boot setup.
 
 ## Install
 
-These scripts target the X210Ai and assume an Arch installation, a desktop
-account named `e`, a large ext4 root filesystem, and the EFI System Partition
-mounted at `/boot/efi`.
+This repository contains its own Arch/X210Ai installer, desktop configuration,
+helper scripts, and suckless source trees. It does not fetch or execute Luke
+Smith's LARBS installer or follow changes in his repository.
+
+The installer targets the X210Ai on Arch Linux, with a desktop account named
+`e`, an ext4 root filesystem, and the EFI System Partition mounted at
+`/boot/efi`.
 
 ```sh
 git clone https://github.com/eqan/linux-dotfiles.git
 cd linux-dotfiles
 ./bootstrap.sh
-~/.config/larbs/bootstrap-x210ai
 ```
 
-After confirming `/boot/efi` is mounted, configure LY and GRUB and reboot:
+That single command installs the packages and AUR applications used by the
+configured desktop, including Zen, Cursor, and on-demand AnyDesk. It copies
+this repo's files, installs the document and Zen helpers, and builds dwm,
+dmenu, st, dwmblocks, and the native clipboard programs. AnyDesk stays
+installed but disabled at startup. The private Glues notes repo is configured
+when GitHub CLI is authenticated; otherwise sign in with `gh auth login` and
+rerun `~/.config/larbs/setup-glues-notes`.
+
+After checking that `/boot/efi` is mounted, configure the login session and
+GRUB, then run the read-only preflight and reboot:
 
 ```sh
 sudo ~/.config/larbs/install-system-boot
@@ -105,25 +149,18 @@ sudo ~/.config/larbs/install-system-boot
 sudo reboot
 ```
 
-To change only the LY console font, use the focused font installer instead:
+The root-owned boot step stays separate because it writes system boot files.
+The personal GRUB wallpaper is optional and is not redistributed; without it,
+the installer leaves GRUB's existing background setting alone.
+
+To apply only the 16×32 LY console font without changing GRUB, run:
 
 ```sh
 sudo ~/.config/larbs/set-console-font
 ```
 
-`bootstrap.sh` installs packages, copies `.config` and `.local` into the home
-directory, installs Glues from the personal GitHub fork, removes the upstream
-package, applies the Zen profile defaults, configures GitHub CLI for Git, and
-sets up the notes notebook when authenticated. If `gh auth status` is not
-ready, run `gh auth login` and then `~/.config/larbs/setup-glues-notes`.
-`bootstrap-x210ai` installs the camera, Bluetooth,
-portal, status-bar, LTS kernel, Timeshift, and package-cache requirements and
-enables the matching services. The preflight command is a read-only check of
-the completed setup; warnings mean a listed item needs attention.
-It removes the unused CopyQ manager, the old Arc theme and LightDM greeter.
-GTK3 remains for the clipboard picker and fallback portal backend.
-The privileged installer backs up files it changes under
-`/var/backups/larbs-x210ai/` before updating system boot configuration.
+The setup details and recovery notes are in
+`.config/larbs/X210AI-LARBS-RUNBOOK.md`.
 
 ## Terminal email
 
@@ -303,7 +340,8 @@ files and user dotfiles need their own backup.
 | `Ctrl+Shift+H` | Open or hide clipboard history |
 | `Super+Ctrl+B` | Open the Bluetooth menu |
 | `Super+Ctrl+Shift+B` | Show Bluetooth connection status |
-| `Super+F11` | Open the Insta360 camera view |
+| `Super+F11` | Open the external 4K camera view |
+| `Super+Shift+C` | Toggle the floating camera preview |
 | `Super+P` | Toggle MPD playback |
 | `Super+[` / `Super+]` | Seek MPD playback backward / forward |
 
@@ -355,6 +393,12 @@ thumbnails as pixel overlays in X11, avoiding the soft character-art look.
 Chafa remains the fallback outside X11, and text previews use `bat`. The
 `file.desktop` entry and the portal file chooser both launch `lfub` so they use
 the same preview path.
+
+`Super+R` opens LF in a dedicated terminal. Pressing Enter opens PDFs in
+Zathura, images in nsxiv, and audio/video in MPV. These viewers run as LF's
+children, so dwm hides the LF terminal behind them and restores it when they
+close. This lets Zathura swallow the LF terminal while keeping it separate from
+coding terminals. Text files open in Neovim inside the LF terminal.
 
 Modern Word `.docx` files get a text preview through Docxy's Markdown export.
 The converted preview is cached by file metadata, so revisiting a document is
@@ -417,34 +461,34 @@ from the project directory without adding an agent-specific Neovim plugin.
 Rust projects use `rust-analyzer` when installed; built-in completion is
 available with `Ctrl-X Ctrl-O` in Insert mode.
 
-Use the same `,p` shortcut in each file. Preview launches switch dwm to its
+Use `Alt+p` in each file. Preview launches switch dwm to its
 vertical tile layout so the editor and preview appear side by side. Markdown
 converts to PDF and opens in Zathura; HTML starts a local server in a new Zen
 window; LaTeX compiles with Tectonic and opens the PDF in Zathura. For LaTeX,
-`,p` also enables rebuilding after each save while that buffer is open;
+the same shortcut also enables rebuilding after each save while that buffer is open;
 Zathura reloads the updated PDF automatically. `Ctrl-S` saves from Normal or
-Insert mode. Press `,p` again on the same HTML file to stop its server. The
+Insert mode. Press `Alt+p` again on the same HTML file to stop its server. The
 HTML server listens only on `127.0.0.1` and stops when Neovim exits.
 
-From any shell, `topdf document.md` converts Markdown, LaTeX, groff, Org, or
-R Markdown files to a sibling PDF. Add `--open` to launch the result in
+From any shell, `topdf document.md` converts Markdown, LaTeX, or groff
+files to a sibling PDF. Add `--open` to launch the result in
 Zathura beside the terminal, for example `topdf --open report.tex`.
 
 | Key | Action |
 | --- | --- |
-| `,e` or `,n` | Toggle the LF sidebar; choose a file to open it in Neovim |
-| `,t` | Toggle the bottom shell panel |
-| `,g` | Toggle Vimagit Git review |
-| `,M` | Open Vimagit directly |
+| `Alt+e` or `Alt+n` | Toggle the LF sidebar; choose a file to open it in Neovim |
+| `Alt+t` | Toggle the bottom shell panel |
+| `Alt+g` | Toggle Vimagit Git review |
+| `Alt+Shift+m` | Open Vimagit directly |
 | `Ctrl-S` | Save the current buffer from Normal or Insert mode |
-| `,p` | Preview Markdown/LaTeX in Zathura; LaTeX rebuilds on each save; launch HTML preview |
-| `,c` | Compile the current file; `.tex` uses Tectonic |
-| `Ctrl-\`, then `Ctrl-N` | Leave terminal input mode; use `,t` to hide the panel |
-| `,lr` | Rename the symbol under the cursor (Rust LSP) |
-| `,la` | Show available code actions (Rust LSP) |
-| `,ld` | Show the diagnostic under the cursor (Rust LSP) |
+| `Alt+p` | Preview Markdown/LaTeX in Zathura; LaTeX rebuilds on each save; launch HTML preview |
+| `Alt+c` | Compile the current file; `.tex` uses Tectonic |
+| `Ctrl-\`, then `Ctrl-N` | Leave terminal input mode; use `Alt+t` to hide the panel |
+| `Alt+l`, then `r` | Rename the symbol under the cursor (Rust LSP) |
+| `Alt+l`, then `a` | Show available code actions (Rust LSP) |
+| `Alt+l`, then `d` | Show the diagnostic under the cursor (Rust LSP) |
 
-After an agent edits files, press `,g`. Vimagit shows staged, unstaged, and
+After an agent edits files, press `Alt+g`. Vimagit shows staged, unstaged, and
 untracked changes together. Move to a filename and press `Enter` to expand
 its diff; `Ctrl-N` and `Ctrl-P` move between changed hunks. Press `S` on a
 hunk to stage or unstage it, and `q` to close the review. Neovim checks for
@@ -453,55 +497,57 @@ unmodified file refresh automatically.
 
 The terminal job stays alive while its panel is hidden. LF uses its built-in
 selection output, and multi-selected files are added to Neovim's argument
-list. The bootstrap installs Neovim, `rust-analyzer`, Lowdown, groff, Tectonic,
-Zathura, and VimTeX on fresh systems.
+The bootstrap installs Neovim, ShellCheck, `rust-analyzer`, Lowdown, groff,
+Tectonic, Zathura, and VimTeX on fresh systems.
 Closing the last regular editor window also stops the LF and shell panel jobs
 and exits Neovim, so Git review or a utility panel cannot remain open by itself.
 Neovim still prompts before discarding any other unsaved buffers.
 
 ### Complete Neovim shortcut reference
 
-The Neovim leader key is `,`. The `;` entries below are command-line
-abbreviations used after `:` in commands such as `:edit`, `:split`, and
-`:vsplit`.
+Custom Neovim actions use direct Alt chords such as `Alt+t`; there is no Space
+prefix. Alt is a modifier, so terminal Neovim receives it together with a key.
+Vimwiki's built-in mappings use Vim's default backslash leader. The `;`
+entries below are command-line abbreviations used after `:` in commands such
+as `:edit`, `:split`, and `:vsplit`.
 
 #### LARBS mappings
 
 | Mode | Key | Action |
 | --- | --- | --- |
-| Normal | `,,` | Jump to the next `<++>` placeholder |
-| Insert | `,,` | Leave Insert mode and jump to the next `<++>` placeholder |
-| Normal | `,f` | Toggle Goyo writing mode |
-| Normal | `,o` | Toggle English spell checking |
-| Normal | `,g` | Toggle Vimagit Git review |
-| Normal | `,t` | Toggle the bottom shell terminal panel |
-| Normal | `,e` or `,n` | Toggle the LF file sidebar |
-| Normal | `,h` | Toggle the status line, ruler, and command display |
-| Normal | `,M` | Open Vimagit directly |
-| Normal | `,s` | Run `shellcheck -x` on the current file |
-| Normal | `,b` | Open `$BIB` in a vertical split |
-| Normal | `,r` | Open `$REFER` in a vertical split |
-| Normal | `,c` | Save and run `compiler` |
+| Normal | `Alt+,` | Jump to the next `<++>` placeholder |
+| Insert | `Alt+,` | Leave Insert mode and jump to the next `<++>` placeholder |
+| Normal | `Alt+f` | Toggle Goyo writing mode |
+| Normal | `Alt+o` | Toggle English spell checking |
+| Normal | `Alt+g` | Toggle Vimagit Git review |
+| Normal | `Alt+t` | Toggle the bottom shell terminal panel |
+| Normal | `Alt+e` or `Alt+n` | Toggle the LF file sidebar |
+| Normal | `Alt+h` | Toggle the status line, ruler, and command display |
+| Normal | `Alt+Shift+m` | Open Vimagit directly |
+| Normal | `Alt+s` | Run `shellcheck -x` on the current file |
+| Normal | `Alt+b` | Open `$BIB` in a vertical split |
+| Normal | `Alt+r` | Open `$REFER` in a vertical split |
+| Normal | `Alt+c` | Save and run `compiler` |
 | Normal and Insert | `Ctrl-S` | Save the current buffer |
-| Normal | `,p` | Preview by filetype; LaTeX rebuilds after each save |
-| Normal | `,v` | Open the Vimwiki index |
-| Normal | `,lr` | Rename the symbol under the cursor through Rust LSP |
-| Normal | `,la` | Show available Rust LSP code actions |
-| Normal | `,ld` | Show the diagnostic under the cursor |
+| Normal | `Alt+p` | Preview by filetype; LaTeX rebuilds after each save |
+| Normal | `Alt+v` | Open the Vimwiki index |
+| Normal | `Alt+l`, then `r` | Rename the symbol under the cursor through Rust LSP |
+| Normal | `Alt+l`, then `a` | Show available Rust LSP code actions |
+| Normal | `Alt+l`, then `d` | Show the diagnostic under the cursor |
 | Normal | `Ctrl-h/j/k/l` | Move between Neovim splits |
 | Normal | `Q` | Format the current paragraph with `gq` |
 | Normal | `S` | Start search and replace using the current search pattern |
 | Normal | `c` | Change text without overwriting a register |
 | Command-line | `w!!` | Write the current file through `sudo` |
 
-Press `,t`, run any coding agent, then press `Ctrl-\` followed by `Ctrl-N`
-to return to Neovim. Press `,g` to review the agent's edits. The terminal job
+Press `Alt+t`, run any coding agent, then press `Ctrl-\` followed by `Ctrl-N`
+to return to Neovim. Press `Alt+g` to review the agent's edits. The terminal job
 stays alive while its panel is hidden, and LF returns selected files to
 Neovim's argument list.
 
 #### Vimagit mappings
 
-These work inside the Git review opened with `,g`:
+These work inside the Git review opened with `Alt+g`:
 
 | Key | Action |
 | --- | --- |
@@ -540,10 +586,10 @@ These work inside the Git review opened with `,g`:
 | Vimwiki | `Backspace` | Return to the previous wiki page |
 | Vimwiki | `Tab` / `Shift-Tab` | Next or previous wiki link |
 
-Vimwiki also provides `,ww` for the index, `,wt` for the index in a tab,
-`,wi` for the diary index, `,w,w` for today's diary entry, `,wh` to convert a
-page to HTML, and `,whh` to convert and open the HTML page. The LARBS config
-also maps `,v` directly to `:VimwikiIndex`.
+Vimwiki also provides `\ww` for the index, `\wt` for the index in a tab,
+`\wi` for the diary index, `\w\w` for today's diary entry, `\wh` to
+convert a page to HTML, and `\whh` to convert and open the HTML page. The LARBS
+config also maps `Alt+v` directly to `:VimwikiIndex`.
 
 #### Command-line path abbreviations
 
@@ -585,8 +631,8 @@ lines; C files receive a final newline and NeoMutt signatures are preserved.
 Opening a NeoMutt draft starts Goyo at 80 columns. `ZZ` sends the draft and
 `ZQ` abandons it. Xresources files are detected and reloaded after saving.
 Saving dwmblocks configuration rebuilds and restarts dwmblocks. Saving
-`bm-files` or `bm-dirs` regenerates the related shortcut files. `,lr`, `,la`,
-and `,ld` provide Rust LSP rename, code actions, and diagnostics when
+`bm-files` or `bm-dirs` regenerates the related shortcut files. `Alt+l`, then
+`r`/`a`/`d` provide Rust LSP rename, code actions, and diagnostics when
 `rust-analyzer` is installed.
 
 ## Rebuilding after changes
