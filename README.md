@@ -291,11 +291,13 @@ updater is enabled. Follow Arch's [system maintenance guidance] and
 [partial-upgrade policy] when resolving package prompts or upgrade issues.
 
 After setup, an ALPM hook creates a Timeshift snapshot before each pacman
-package transaction. If that snapshot fails, pacman cancels the transaction. Daily and
-weekly snapshots are enabled with bounded retention, and a second hook keeps
-the three newest cached archives for each package. The maintained `linux-lts`
-kernel is included in GRUB as a boot fallback. Review `.pacnew` files after
-upgrades and reboot after a kernel update.
+package transaction. If that snapshot fails, pacman cancels the transaction.
+A daily pruning timer removes snapshots older than 14 days while preserving
+the four newest overall. The timer runs daily at 03:30; preview cleanup with
+`~/.config/larbs/timeshift-prune --dry-run`. A post-transaction hook keeps
+archives for each package. The maintained `linux-lts` kernel is included in
+GRUB as a boot fallback. Review `.pacnew` files after upgrades and reboot
+after a kernel update.
 
 If a new kernel fails, choose the LTS entry from GRUB. To roll back a package
 transaction from a bootable system, inspect snapshots and start the guided
@@ -354,11 +356,11 @@ are bound to the keyboard's media keys as well.
 
 ## Clipboard history
 
-Press `Ctrl+Shift+H` to show the clipboard overlay. It opens in insert mode:
-typing searches the full saved history and arrow keys select results. Press
-`Ctrl+Space` to switch to Vim navigation (`j`/`k`, `gg`, `G`, and `Ctrl+d` /
-`Ctrl+u`); press `i` to return to search. `Enter` restores the selection to the
-focused application and `Esc` closes the overlay. It also closes when focus
+Press `Ctrl+Shift+H` to show the clipboard overlay. It opens in Vim navigation:
+`j`/`k`, `gg`, `G`, and `Ctrl+d`/`Ctrl+u` move through history. Press `i`
+to enter insert mode and search the full saved history; arrow keys select results.
+`Ctrl+Space` toggles modes. `Enter` restores the selection to the focused
+application and `Esc` closes the overlay. It also closes when focus
 moves to another application or a dwm shortcut is used, including a workspace
 switch. Text is restored through the UTF-8 clipboard target; images use PNG.
 The history database is stored under
@@ -395,10 +397,10 @@ Chafa remains the fallback outside X11, and text previews use `bat`. The
 the same preview path.
 
 `Super+R` opens LF in a dedicated terminal. Pressing Enter opens PDFs in
-Zathura, images in nsxiv, and audio/video in MPV. These viewers run as LF's
-children, so dwm hides the LF terminal behind them and restores it when they
-close. This lets Zathura swallow the LF terminal while keeping it separate from
-coding terminals. Text files open in Neovim inside the LF terminal.
+Zathura, images in nsxiv, and audio/video in MPV. When started from LF, dwm
+detects LF in the viewer process ancestry, hides the originating terminal, and
+restores it when the viewer closes. Zathura launched from Neovim or elsewhere
+remains a separate window. Text files open in Neovim inside LF.
 
 Modern Word `.docx` files get a text preview through Docxy's Markdown export.
 The converted preview is cached by file metadata, so revisiting a document is
@@ -463,10 +465,11 @@ available with `Ctrl-X Ctrl-O` in Insert mode.
 
 Use `Alt+p` in each file. Preview launches switch dwm to its
 vertical tile layout so the editor and preview appear side by side. Markdown
-converts to PDF and opens in Zathura; HTML starts a local server in a new Zen
-window; LaTeX compiles with Tectonic and opens the PDF in Zathura. For LaTeX,
-the same shortcut also enables rebuilding after each save while that buffer is open;
-Zathura reloads the updated PDF automatically. `Ctrl-S` saves from Normal or
+converts to PDF and opens in Zathura. Conversion runs at low priority, stops
+after 45 seconds, and replaces the PDF only after a successful build. HTML starts
+a local server in a new Zen window; LaTeX compiles with Tectonic and opens the
+PDF in Zathura. For LaTeX, the same shortcut enables rebuilding after each save
+while that buffer is open. Zathura reloads the updated PDF automatically. `Ctrl-S` saves from Normal or
 Insert mode. Press `Alt+p` again on the same HTML file to stop its server. The
 HTML server listens only on `127.0.0.1` and stops when Neovim exits.
 
