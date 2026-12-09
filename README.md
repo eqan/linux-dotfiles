@@ -396,6 +396,11 @@ Chafa remains the fallback outside X11, and text previews use `bat`. The
 `file.desktop` entry and the portal file chooser both launch `lfub` so they use
 the same preview path.
 
+File actions use uppercase shortcuts: `D` deletes the current or selected
+files after confirmation, `M` marks them to move, `C` copies them, and `R`
+renames the current file. After `M` or `C`, navigate to the destination and
+press `p` to complete the move or copy. Use `Space` to select multiple files.
+
 `Super+R` opens LF in a dedicated terminal. Pressing Enter opens PDFs in
 Zathura, images in nsxiv, and audio/video in MPV. When started from LF, dwm
 detects LF in the viewer process ancestry, hides the originating terminal, and
