@@ -44,6 +44,7 @@ and machine-specific login and boot setup.
   `Super+Shift+F1` opens it in Neovim. `Super+grave` opens the emoji picker, and
   `Super+Insert` types a saved snippet. Edit `.local/share/larbs/snippets` with
   one `label<TAB>text` entry per line.
+- **Glues notes:** `Super+g` opens the configured Git notebook in `st`.
 - **News and suspend keys:** `Super+Shift+N` opens Newsboat, and the
   hardware sleep key suspends the system through systemd. Bootstrap
   installs Newsboat for the shortcut.
@@ -319,33 +320,50 @@ files and user dotfiles need their own backup.
 ## Keyboard shortcuts
 
 `Super` means the Windows key. The full shortcut catalog is available with
-`Super+F1`; `Super+Shift+F1` opens it for editing.
+`Super+F1`; start typing to filter every entry, or use the arrow keys to browse.
+`Super+Shift+F1` edits the catalog in Neovim. It is adapted from
+[Luke Smith's LARBS key guide](https://marbs.kuchta.dev/larbs-dwm.pdf#page=4)
+and covers the current dwm, hardware-key, shell, lf, clipboard, Neovim, and
+Zathura shortcuts. Letter case matters: the catalog writes `Shift` explicitly
+when a shortcut requires it. CapsLock sends Escape when tapped and Super when
+held; the Menu key is another Super key.
 
 | Shortcut | Action |
 | --- | --- |
 | `Super+Return` | Open `st` |
-| `Super+D` or `Super+S` | Search and launch applications with dmenu |
-| `Super+W` or `Super+B` | Launch Zen Browser |
-| `Super+R` | Open `lf` in the terminal |
+| `Super+g` | Open the Glues notes notebook in `st` |
+| `Super+d` or `Super+s` | Search and launch applications with dmenu |
+| `Super+w` or `Super+b` | Launch Zen Browser |
+| `Super+r` | Open `lf` in the terminal |
 | `Super+1` … `Super+9` | View a workspace |
 | `Super+Shift+1` … `Super+Shift+9` | Send the focused window to a workspace |
-| `Super+T` / `Super+Shift+T` | Vertical tiling / horizontal bottom-stack layout |
+| `Super+t` / `Super+Shift+t` | Tile regular windows / horizontal bottom-stack layout |
 | `Super+Space` | Toggle between vertical and horizontal layouts |
-| `Super+Y` / `Super+Shift+Y` | Spiral / dwindle layout |
-| `Super+U` / `Super+Shift+U` | Deck / monocle layout |
-| `Super+I` / `Super+Shift+I` | Centered-master / centered-floating-master layout |
-| `Super+A` / `Super+Shift+A` | Toggle gaps / restore default gaps |
+| `Super+y` / `Super+Shift+y` | Spiral / dwindle layout |
+| `Super+u` / `Super+Shift+u` | Deck / monocle layout |
+| `Super+i` / `Super+Shift+i` | Centered-master / centered-floating-master layout |
+| `Super+a` / `Super+Shift+a` | Toggle gaps / restore default gaps |
 | `Super+Shift+Space` | Toggle floating for the focused window |
-| `Super+F` | Toggle fullscreen |
-| `Super+Q` | Close the focused window |
-| `Super+Shift+Q` | Open the system action menu, including shutdown and reboot |
-| `Ctrl+Shift+H` | Open or hide clipboard history |
-| `Super+Ctrl+B` | Open the Bluetooth menu |
-| `Super+Ctrl+Shift+B` | Show Bluetooth connection status |
+| `Super+f` | Toggle fullscreen |
+| `Super+q` | Close the focused window |
+| `Super+Shift+q` | Open the system action menu, including shutdown and reboot |
+| `Ctrl+Shift+h` | Open or hide clipboard history |
+| `Super+Ctrl+b` | Open the Bluetooth menu |
+| `Super+Ctrl+Shift+b` | Show Bluetooth connection status |
 | `Super+F11` | Open the external 4K camera view |
-| `Super+Shift+C` | Toggle the floating camera preview |
-| `Super+P` | Toggle MPD playback |
+| `Super+Shift+c` | Toggle the floating camera preview |
+| `Super+p` | Toggle MPD playback |
 | `Super+[` / `Super+]` | Seek MPD playback backward / forward |
+
+`Super+t` also returns ordinary floating windows on the current workspace to
+tiling. Sticky overlays, fixed-size dialogs, fullscreen windows, and scratchpads
+keep their special behavior. `Super+Shift+Space` still toggles floating for
+only the focused window.
+
+Some bindings in Luke's original guide have since been reassigned. For example,
+`Super+F1` now opens the searchable catalog, `Super+Insert` inserts a saved
+snippet, and `Super+g` opens Glues. The catalog lists active shortcuts and
+distinguishes lowercase keys from Shift-modified ones.
 
 Typing `shutdown` in the `Super+D` or `Super+S` command search uses the same
 passwordless shutdown action as the system menu.
