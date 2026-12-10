@@ -112,10 +112,33 @@ and machine-specific login and boot setup.
   Nastaliq/Naskh as generic Arabic-script fallbacks, including when an app does
   not tag text as Urdu. Explicit font-family requests remain selectable. Both
   bootstrap scripts install the package and copy the fontconfig preference.
-- **Login and boot:** LY uses the 16×32 Terminus console font. Run
-  `sudo ~/.config/larbs/set-console-font` to repair or apply its console font
-  without changing GRUB. The separate privileged installer configures the dwm
-  X session and GRUB, including Windows detection.
+- **Login and boot:** The bootstrap builds upstream Ly 1.5.0 because the
+  packaged Ly 1.4.1 does not implement the corner layout used by this theme.
+  It installs the binary under `/usr/local/lib/larbs/ly/` and selects it with
+  a systemd drop-in, leaving pacman's binary and service intact. Run
+  `sudo ~/.config/larbs/install-ly-upstream --restart` to reapply the theme
+  and return to Ly immediately; this ends the graphical session. Ly uses a
+  stock 16×32 Terminus console font, an inset bottom status rail, a separate
+  top-right clock, and no enlarged stippled clock. The login panel has wider
+  padding, short uppercase labels, and is centered. The clock, brightness, and
+  battery share the top-right status line; power, password, and brightness
+  shortcuts sit along the bottom. Ly uses indexed colors
+  because the Linux console does not render its true-color animation reliably.
+  The UI keeps its Gruvbox-blue background, border, error, and text colors;
+  the artwork is quantized to a restrained blue-black, plum, copper, amber,
+  cream, and ivory palette so its shadows blend into the background. The
+  converter maps its unsupported dark-shade glyph to the font's medium-shade glyph. The
+  setup keeps the compact X210Ai title. Its top line shows the clock, brightness,
+  and battery; `F1`, `F2`, `F7`, `F5`, and `F6` actions appear in one compact
+  row along the bottom.
+  A small black-hole animation sits at bottom right with a four-cell right
+  inset. Ly's pre-UI hook detects `/dev/ttyN` directly when setting the
+  console palette, since systemd may leave `TERM` unset. Bootstrap backs up and
+  applies its settings; rerun
+  `sudo ~/.config/larbs/install-ly-upstream` to reapply them. Run
+  `sudo ~/.config/larbs/set-console-font` to apply the stock console font
+  without changing GRUB. The separate privileged installer configures
+  the dwm X session and GRUB, including Windows detection.
 
 ## Install
 
@@ -154,7 +177,8 @@ The root-owned boot step stays separate because it writes system boot files.
 The personal GRUB wallpaper is optional and is not redistributed; without it,
 the installer leaves GRUB's existing background setting alone.
 
-To apply only the 16×32 LY console font without changing GRUB, run:
+To apply only the 16×32 LY console font and matching shade bitmap without
+changing GRUB, run:
 
 ```sh
 sudo ~/.config/larbs/set-console-font
@@ -202,6 +226,24 @@ sent mailbox is `[Gmail]/Sent Mail`; the setup helper maps
 Neomutt’s sent-record folder and `gs` shortcut there instead of the generic
 `Sent` label. Mail sync is pull-only so an interrupted local import cannot
 upload duplicate local messages back to Gmail.
+
+NeoMutt owns the recipient, subject, and attachment prompts; Neovim opens only
+for the message body, ready to type or paste. The bootstrap builds a pinned
+NeoMutt release with a native live suggestion popup in the To, Cc, Bcc, and From
+prompts. After two characters, it shows up to five ranked contacts above the
+prompt as you type. `Tab` inserts the highlighted address and keeps the prompt
+open; `Enter` inserts it and accepts the field. Suggestions are matched in
+memory against NeoMutt's already-loaded contact aliases, so typing does not
+start helper processes. `Ctrl-T` remains available to query the contact cache
+directly. The cache uses a small local SQLite database.
+The cache reads only `From`, `Sender`, `Reply-To`, `To`, `Cc`, and `Bcc` mail
+headers; it never reads or indexes message bodies. Spam, trash, drafts, and
+common automated senders such as `no-reply` and `donotreply` are excluded.
+Matches rank by name/address fit, communication count, and recency. It refreshes
+at low priority after mail sync; successful outgoing messages add recipients
+immediately. The alias list is regenerated with the cache and loaded when
+NeoMutt starts. `Ctrl-T` queries the current cache directly, including contacts
+added since NeoMutt was opened.
 
 The Gmail special-folder shortcuts are `gd` (Drafts), `gj` (Spam/Junk), `gt`
 (Trash), `gs` (Sent), and `ga` (All Mail/Archive). Gmail’s All Mail contains
@@ -489,12 +531,24 @@ available with `Ctrl-X Ctrl-O` in Insert mode.
 Use `Alt+p` in each file. Preview launches switch dwm to its
 vertical tile layout so the editor and preview appear side by side. Markdown
 converts to PDF and opens in Zathura. Conversion runs at low priority, stops
-after 45 seconds, and replaces the PDF only after a successful build. HTML starts
-a local server in a new Zen window; LaTeX compiles with Tectonic and opens the
-PDF in Zathura. For LaTeX, the same shortcut enables rebuilding after each save
-while that buffer is open. Zathura reloads the updated PDF automatically. `Ctrl-S` saves from Normal or
-Insert mode. Press `Alt+p` again on the same HTML file to stop its server. The
-HTML server listens only on `127.0.0.1` and stops when Neovim exits.
+after 45 seconds for ordinary files and 120 seconds when Mermaid diagrams need
+rendering, and replaces the PDF only after a successful build. Mermaid fences
+become vector diagrams, proportionally constrained to 7 by 8 inches so tall or
+wide diagrams fit within the printable page area. Mermaid runs only for documents
+containing those fences and processes diagrams one at a time. On first use, npm
+may download the CLI into its cache, then reuses system Chromium without
+downloading a second browser. HTML starts a local server in a new Zen window;
+LaTeX compiles with Tectonic and opens the PDF in Zathura. For LaTeX, the same shortcut
+enables rebuilding after each save while that buffer is open. Zathura reloads the
+updated PDF automatically. `Ctrl-S` saves from Normal or Insert mode. Press
+`Alt+p` again on the same HTML file to stop its server. The HTML server listens
+only on `127.0.0.1` and stops when Neovim exits.
+
+For Urdu or Arabic text, `Alt+u` toggles Neovim's built-in right-to-left
+shaping, including from Insert mode. NeoMutt opens message bodies with the
+`mail` filetype, which turns on right-to-left shaping automatically when Urdu
+characters are present, while retaining the system keyboard layout. The `st`
+terminal explicitly falls back to Noto Nastaliq Urdu for Arabic-script glyphs.
 
 From any shell, `topdf document.md` converts Markdown, LaTeX, or groff
 files to a sibling PDF. Add `--open` to launch the result in
@@ -507,6 +561,7 @@ Zathura beside the terminal, for example `topdf --open report.tex`.
 | `Alt+g` | Toggle Vimagit Git review |
 | `Alt+Shift+m` | Open Vimagit directly |
 | `Ctrl-S` | Save the current buffer from Normal or Insert mode |
+| `Alt+u` | Toggle Urdu/Arabic right-to-left shaping |
 | `Alt+p` | Preview Markdown/LaTeX in Zathura; LaTeX rebuilds on each save; launch HTML preview |
 | `Alt+c` | Compile the current file; `.tex` uses Tectonic |
 | `Ctrl-\`, then `Ctrl-N` | Leave terminal input mode; use `Alt+t` to hide the panel |
@@ -654,8 +709,11 @@ and full command completion. It removes automatic comment insertion on new
 lines. Before saving, it removes trailing whitespace and extra final blank
 lines; C files receive a final newline and NeoMutt signatures are preserved.
 
-Opening a NeoMutt draft starts Goyo at 80 columns. `ZZ` sends the draft and
-`ZQ` abandons it. Xresources files are detected and reloaded after saving.
+NeoMutt edits its message body in one normal, editable Neovim buffer; Goyo is
+not started automatically, so paste stays in the draft instead of a margin
+buffer. `ZZ` saves the body and returns to NeoMutt, where `y` sends the message;
+`ZQ` abandons the editor changes. Xresources files are detected and reloaded
+after saving.
 Saving dwmblocks configuration rebuilds and restarts dwmblocks. Saving
 `bm-files` or `bm-dirs` regenerates the related shortcut files. `Alt+l`, then
 `r`/`a`/`d` provide Rust LSP rename, code actions, and diagnostics when
