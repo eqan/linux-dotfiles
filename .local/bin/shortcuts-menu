@@ -1,10 +1,16 @@
 #!/bin/sh
 
-file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"
+config_file="${XDG_CONFIG_HOME:-$HOME/.config}/larbs/dwm-shortcuts"
+data_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"
+if [ -r "$config_file" ]; then
+	file=$config_file
+else
+	file=$data_file
+fi
 [ -r "$file" ] || exit 1
 choice=$(sed '/^[[:space:]]*#/d;/^[[:space:]]*$/d' "$file" |
 	awk -F '\t' '{printf "%-24s %-14s %s\n", $1, $2, $3}' |
-	dmenu -i -l 18 -p 'Shortcuts') || exit 0
+	dmenu -i -l 24 -p 'All shortcuts') || exit 0
 [ -n "$choice" ] || exit 0
 clipboard-copy text "$choice"
 notify-send 'Shortcut copied' "$(printf '%s' "$choice" | sed 's/[[:space:]][[:space:]]*/ /g')" >/dev/null 2>&1 || true

@@ -1,0 +1,62 @@
+#!/bin/sh
+# Convert a supported document to a sibling PDF using the existing compiler.
+
+usage() {
+	printf 'Usage: topdf [--open] FILE\n'
+	printf 'Supported: Markdown, LaTeX, and groff documents.\n'
+}
+
+open_pdf=0
+case "${1:-}" in
+	--open) open_pdf=1; shift ;;
+	-h|--help) usage; exit 0 ;;
+esac
+
+if [ "$#" -ne 1 ]; then
+	usage >&2
+	exit 2
+fi
+
+input=$1
+case "$input" in
+	/*) ;;
+	*) input="$(pwd)/$input" ;;
+esac
+
+if [ ! -f "$input" ]; then
+	printf 'topdf: file not found: %s\n' "$input" >&2
+	exit 1
+fi
+
+case "${input##*.}" in
+	md|markdown|mdown|tex|ms|mom|[0-9]) ;;
+	*)
+		printf 'topdf: unsupported file type: %s\n' "${input##*.}" >&2
+		usage >&2
+		exit 2
+		;;
+esac
+
+if ! command -v compiler >/dev/null 2>&1; then
+	printf 'topdf: compiler command is not on PATH\n' >&2
+	exit 127
+fi
+
+compiler "$input" || exit $?
+pdf=${input%.*}.pdf
+if [ ! -s "$pdf" ]; then
+	printf 'topdf: conversion finished but no PDF was created at %s\n' "$pdf" >&2
+	exit 1
+fi
+
+printf '%s\n' "$pdf"
+if [ "$open_pdf" -eq 1 ]; then
+	if ! command -v zathura >/dev/null 2>&1; then
+		printf 'topdf: zathura is not on PATH\n' >&2
+		exit 127
+	fi
+	if command -v xdotool >/dev/null 2>&1; then
+		xdotool key --clearmodifiers super+t >/dev/null 2>&1 || true
+	fi
+	setsid -f zathura "$pdf" >/dev/null 2>&1
+fi

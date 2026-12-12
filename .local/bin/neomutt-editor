@@ -1,0 +1,3 @@
+#!/bin/sh
+# Mark the temporary body, then make it editable after mail ftplugins run.
+exec nvim -c 'setlocal filetype=mail' -c 'setlocal modifiable noreadonly' "$@"

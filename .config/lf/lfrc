@@ -2,6 +2,31 @@
 set sortby time
 set reverse true
 set info time
+set icons true
+set preview true
+set previewer ~/.config/lf/preview
+set cleaner ~/.config/lf/cleaner
+
+# Open common viewers synchronously so dwm can identify them as LF children.
+cmd open ${{
+	mime=$(file --dereference --brief --mime-type -- "$f" 2>/dev/null)
+	case "$mime" in
+	application/pdf) exec zathura -- "$f" ;;
+	image/*) exec nsxiv -- "$f" ;;
+	video/*|audio/*) exec mpv -- "$f" ;;
+	text/*) exec nvim -- "$f" ;;
+	*) exec "${OPENER:-xdg-open}" "$f" ;;
+	esac
+}}
+
+# Edit files in Neovim even when lf was started without $EDITOR in its environment.
+map e $nvim "$f"
+
+# Familiar uppercase file actions. M cuts; press p in the destination to move.
+map D delete
+map M cut
+map C copy
+map R rename
 
 # Rebuild a selected PDF without links, forms, or other page annotations.
 cmd sanitize-pdf ${{

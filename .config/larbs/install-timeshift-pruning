@@ -1,0 +1,17 @@
+#!/bin/sh
+# Install and start the Timeshift snapshot retention timer. Run as root.
+set -eu
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Run this script with sudo: sudo $0" >&2
+  exit 1
+fi
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+install -Dm755 "$script_dir/timeshift-prune" /usr/local/libexec/larbs-timeshift-prune
+install -Dm644 "$script_dir/larbs-timeshift-prune.service" /etc/systemd/system/larbs-timeshift-prune.service
+install -Dm644 "$script_dir/larbs-timeshift-prune.timer" /etc/systemd/system/larbs-timeshift-prune.timer
+systemctl daemon-reload
+systemctl enable --now larbs-timeshift-prune.timer
+systemctl start larbs-timeshift-prune.service
+echo "Timeshift retention is active: remove snapshots older than 14 days, keep the newest four."

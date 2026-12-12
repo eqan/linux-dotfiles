@@ -27,9 +27,14 @@ and machine-specific login and boot setup.
 - **Zen Browser:** installed from the AUR and launched through a wrapper that
   uses the system D-Bus and XDG portal. The Zen profile sets Roboto for Latin
   text, Noto Nastaliq Urdu for Arabic-script text, hardware rendering, cache
-  limits, and reduced telemetry. Direct video links use Zen's file handler so
-  they can be opened with the system MPV default instead of Zen's standalone
-  tab player. Bootstrap installs
+  limits, and a performance-safe subset of
+  [Betterfox's Zen prefs](https://github.com/yokoffing/Betterfox/blob/main/zen/user.js):
+  Global Privacy Control, notification prompts denied by default, and telemetry,
+  remote studies, crash uploads, and browser AI features disabled. It leaves the
+  tracking protection mode unchanged and retains Safe
+  Browsing, GPU acceleration, disk caching, and the XDG download picker. Direct
+  video links use Zen's file handler so they can be opened with the system MPV
+  default instead of Zen's standalone tab player. Bootstrap installs
   and enables Tab Numbers and Better Unloaded Tabs in every existing Zen
   profile. Tab Numbers show the active tab order in compact sidebars, including
   pinned tabs; Better Unloaded Tabs dims discarded tabs. The Zen launcher adds

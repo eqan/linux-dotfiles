@@ -1,0 +1,20 @@
+#!/bin/sh
+
+command -v stig >/dev/null 2>&1 || {
+	echo 'stig is not installed.' >&2
+	exit 127
+}
+command -v transmission-daemon >/dev/null 2>&1 || {
+	echo 'transmission-daemon is not installed.' >&2
+	exit 127
+}
+
+if ! pidof transmission-daemon >/dev/null 2>&1; then
+	transmission-daemon || {
+		notify-send -u critical 'Transmission failed to start' 2>/dev/null || true
+		exit 1
+	}
+	notify-send 'Transmission' 'Daemon started.'
+fi
+
+exec "${TERMINAL:-st}" -e stig

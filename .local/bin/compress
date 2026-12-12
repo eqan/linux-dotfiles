@@ -1,0 +1,466 @@
+#!/bin/sh
+
+TARGET_BYTES=
+
+usage() {
+	cat <<'EOF'
+Usage: compress [--size SIZE] FILE [FILE ...]
+
+Create a sibling *_compressed copy. Without --size, use lossless optimization.
+With --size, find the highest encoder quality that fits the requested limit.
+
+Supported formats: PNG, JPEG, and PDF.
+Sizes: B, KB/MB/GB (decimal), or KiB/MiB/GiB (binary); e.g. 2MB, 750KB,
+2MiB. Unit spelling is case-insensitive, so 2Mb means 2 MB.
+EOF
+}
+
+parse_size() {
+	printf '%s\n' "$1" | awk '
+	function fail() { exit 2 }
+	{
+		value = tolower($0)
+		if (!match(value, /^[0-9]+([.][0-9]+)?/)) fail()
+		number = substr(value, 1, RLENGTH) + 0
+		unit = substr(value, RLENGTH + 1)
+		switch (unit) {
+		case "": case "b": case "byte": case "bytes": factor = 1; break
+		case "k": case "kb": factor = 1000; break
+		case "kib": factor = 1024; break
+		case "m": case "mb": factor = 1000000; break
+		case "mib": factor = 1048576; break
+		case "g": case "gb": factor = 1000000000; break
+		case "gib": factor = 1073741824; break
+		case "t": case "tb": factor = 1000000000000; break
+		case "tib": factor = 1099511627776; break
+		default: fail()
+		}
+		bytes = int(number * factor)
+		if (bytes < 1) fail()
+		printf "%.0f\n", bytes
+	}'
+}
+
+file_size() {
+	stat -c '%s' -- "$1"
+}
+
+png_target() {
+	png_input=$1
+	png_output=$2
+	png_tmpdir=$3
+	png_limit=$4
+	png_low=0
+	png_high=100
+	png_best_quality=-1
+	png_smallest_size=0
+
+	while [ "$png_low" -le "$png_high" ]; do
+		png_quality=$(( (png_low + png_high) / 2 ))
+		png_quantized=$png_tmpdir/png-$png_quality.png
+		png_optimized=$png_tmpdir/png-$png_quality-optimized.png
+		rm -f -- "$png_quantized" "$png_optimized"
+
+		if ! pngquant --quality="0-$png_quality" --speed 1 \
+			--output "$png_quantized" -- "$png_input"; then
+			printf 'compress: pngquant failed at quality cap %s\n' "$png_quality" >&2
+			return 1
+		fi
+		if ! oxipng -o 2 --out "$png_optimized" "$png_quantized" >/dev/null; then
+			printf 'compress: PNG optimization failed at quality %s\n' "$png_quality" >&2
+			return 1
+		fi
+
+		png_candidate_size=$(file_size "$png_optimized") || return 1
+		if [ "$png_candidate_size" -lt "$png_smallest_size" ] || [ "$png_smallest_size" -eq 0 ]; then
+			png_smallest_size=$png_candidate_size
+		fi
+		if [ "$png_candidate_size" -le "$png_limit" ]; then
+			cp -- "$png_optimized" "$png_output" || return 1
+			png_best_quality=$png_quality
+			png_low=$((png_quality + 1))
+		else
+			png_high=$((png_quality - 1))
+		fi
+	done
+
+	if [ "$png_best_quality" -lt 0 ]; then
+		printf 'compress: PNG could not fit the requested size; smallest tested output was %s bytes\n' \
+			"$png_smallest_size" >&2
+		return 1
+	fi
+	result_quality="pngquant quality cap $png_best_quality/100"
+}
+
+jpeg_target() {
+	jpeg_input=$1
+	jpeg_output=$2
+	jpeg_tmpdir=$3
+	jpeg_limit=$4
+	jpeg_target_kib=$((jpeg_limit / 1024))
+	[ "$jpeg_target_kib" -gt 0 ] || jpeg_target_kib=1
+	jpeg_smallest_size=0
+	jpeg_direct=$jpeg_tmpdir/jpeg-target.jpg
+	jpeg_direct_ok=0
+
+	# jpegoptim has a built-in target-size mode; use it as an initial candidate.
+	cp -p -- "$jpeg_input" "$jpeg_direct" || return 1
+	if jpegoptim --quiet --strip-none --size="$jpeg_target_kib" "$jpeg_direct"; then
+		jpeg_direct_size=$(file_size "$jpeg_direct") || return 1
+		jpeg_smallest_size=$jpeg_direct_size
+		if [ "$jpeg_direct_size" -le "$jpeg_limit" ]; then
+			cp -- "$jpeg_direct" "$jpeg_output" || return 1
+			jpeg_direct_ok=1
+		fi
+	fi
+
+	# Refine against the exact byte cap and retain the highest quality factor found.
+	jpeg_low=1
+	jpeg_high=100
+	jpeg_best_quality=-1
+	while [ "$jpeg_low" -le "$jpeg_high" ]; do
+		jpeg_quality=$(( (jpeg_low + jpeg_high) / 2 ))
+		jpeg_candidate=$jpeg_tmpdir/jpeg-$jpeg_quality.jpg
+		rm -f -- "$jpeg_candidate"
+		cp -p -- "$jpeg_input" "$jpeg_candidate" || return 1
+		if ! jpegoptim --quiet --strip-none --force --max="$jpeg_quality" "$jpeg_candidate"; then
+			printf 'compress: JPEG optimization failed at quality %s\n' "$jpeg_quality" >&2
+			return 1
+		fi
+		jpeg_candidate_size=$(file_size "$jpeg_candidate") || return 1
+		if [ "$jpeg_candidate_size" -lt "$jpeg_smallest_size" ] || [ "$jpeg_smallest_size" -eq 0 ]; then
+			jpeg_smallest_size=$jpeg_candidate_size
+		fi
+		if [ "$jpeg_candidate_size" -le "$jpeg_limit" ]; then
+			cp -- "$jpeg_candidate" "$jpeg_output" || return 1
+			jpeg_best_quality=$jpeg_quality
+			jpeg_low=$((jpeg_quality + 1))
+		else
+			jpeg_high=$((jpeg_quality - 1))
+		fi
+	done
+
+	if [ "$jpeg_best_quality" -ge 0 ]; then
+		result_quality="$jpeg_best_quality/100 JPEG quality"
+		return 0
+	fi
+	if [ "$jpeg_direct_ok" -eq 1 ]; then
+		result_quality='jpegoptim target-size mode'
+		return 0
+	fi
+	printf 'compress: JPEG could not fit the requested size; smallest tested output was %s bytes\n' \
+		"$jpeg_smallest_size" >&2
+	return 1
+}
+
+pdf_qpdf_target() {
+	pdf_input=$1
+	pdf_output=$2
+	pdf_tmpdir=$3
+	pdf_limit=$4
+	pdfq_low=1
+	pdfq_high=100
+	pdfq_best_quality=-1
+
+	while [ "$pdfq_low" -le "$pdfq_high" ]; do
+		pdfq_quality=$(( (pdfq_low + pdfq_high) / 2 ))
+		pdfq_candidate=$pdf_tmpdir/pdf-qpdf-$pdfq_quality.pdf
+		rm -f -- "$pdfq_candidate"
+
+		if ! qpdf --warning-exit-0 --no-warn --object-streams=generate --compress-streams=y --recompress-flate \
+			--compression-level=9 --optimize-images --jpeg-quality="$pdfq_quality" \
+			"$pdf_input" "$pdfq_candidate"; then
+			printf 'compress: qpdf image optimization failed at quality %s\n' "$pdfq_quality" >&2
+			return 1
+		fi
+		pdfq_candidate_size=$(file_size "$pdfq_candidate") || return 1
+		if [ "$pdfq_candidate_size" -le "$pdf_limit" ]; then
+			cp -- "$pdfq_candidate" "$pdf_output" || return 1
+			pdfq_best_quality=$pdfq_quality
+			pdfq_low=$((pdfq_quality + 1))
+		else
+			pdfq_high=$((pdfq_quality - 1))
+		fi
+	done
+
+	[ "$pdfq_best_quality" -ge 0 ] || return 1
+	result_quality="qpdf JPEG quality $pdfq_best_quality/100"
+}
+
+pdf_gs_target() {
+	pdfgs_input=$1
+	pdfgs_output=$2
+	pdfgs_tmpdir=$3
+	pdfgs_limit=$4
+	pdfgs_original_size=$(file_size "$pdfgs_input") || return 1
+	pdfgs_low=0
+	pdfgs_high=100
+	pdfgs_best_quality=-1
+	pdfgs_smallest_size=0
+
+	while [ "$pdfgs_low" -le "$pdfgs_high" ]; do
+		pdfgs_quality=$(( (pdfgs_low + pdfgs_high) / 2 ))
+		pdfgs_dpi=$((72 + 228 * pdfgs_quality / 100))
+		pdfgs_jpeg_quality=$((20 + 80 * pdfgs_quality / 100))
+		pdfgs_candidate=$pdfgs_tmpdir/pdf-gs-$pdfgs_quality.pdf
+		rm -f -- "$pdfgs_candidate"
+
+		if ! gs -q -dSAFER -dBATCH -dNOPAUSE -sDEVICE=pdfwrite \
+			-dCompatibilityLevel=1.7 \
+			-dDownsampleColorImages=true -dColorImageDownsampleType=/Bicubic \
+			-dColorImageDownsampleThreshold=1.0 -dColorImageResolution="$pdfgs_dpi" \
+			-dDownsampleGrayImages=true -dGrayImageDownsampleType=/Bicubic \
+			-dGrayImageDownsampleThreshold=1.0 -dGrayImageResolution="$pdfgs_dpi" \
+			-dDownsampleMonoImages=true -dMonoImageDownsampleType=/Subsample \
+			-dMonoImageDownsampleThreshold=1.0 -dMonoImageResolution="$pdfgs_dpi" \
+			-dJPEGQ="$pdfgs_jpeg_quality" -sOutputFile="$pdfgs_candidate" "$pdfgs_input"; then
+			printf 'compress: Ghostscript failed at PDF quality level %s\n' "$pdfgs_quality" >&2
+			return 1
+		fi
+		pdfgs_candidate_size=$(file_size "$pdfgs_candidate") || return 1
+		if [ "$pdfgs_candidate_size" -lt "$pdfgs_smallest_size" ] || [ "$pdfgs_smallest_size" -eq 0 ]; then
+			pdfgs_smallest_size=$pdfgs_candidate_size
+		fi
+		if [ "$pdfgs_candidate_size" -gt "$((pdfgs_original_size * 4))" ]; then
+			printf 'compress: Ghostscript expanded this PDF to %s bytes; refusing the oversized rewrite\n' \
+				"$pdfgs_candidate_size" >&2
+			return 1
+		fi
+		if [ "$pdfgs_candidate_size" -le "$pdfgs_limit" ]; then
+			cp -- "$pdfgs_candidate" "$pdfgs_output" || return 1
+			pdfgs_best_quality=$pdfgs_quality
+			pdfgs_result_dpi=$pdfgs_dpi
+			pdfgs_result_jpeg_quality=$pdfgs_jpeg_quality
+			pdfgs_low=$((pdfgs_quality + 1))
+		else
+			pdfgs_high=$((pdfgs_quality - 1))
+		fi
+	done
+
+	if [ "$pdfgs_best_quality" -lt 0 ]; then
+		printf 'compress: PDF could not fit the requested size; smallest tested output was %s bytes\n' \
+			"$pdfgs_smallest_size" >&2
+		return 1
+	fi
+	result_quality="$pdfgs_best_quality/100 PDF quality rank ($pdfgs_result_dpi dpi, JPEG Q$pdfgs_result_jpeg_quality)"
+}
+
+pdf_target() {
+	pdf_input=$1
+	pdf_output=$2
+	pdf_tmpdir=$3
+	pdf_limit=$4
+	if pdf_qpdf_target "$pdf_input" "$pdf_output" "$pdf_tmpdir" "$pdf_limit"; then
+		return 0
+	fi
+	pdf_gs_target "$pdf_input" "$pdf_output" "$pdf_tmpdir" "$pdf_limit"
+}
+
+compress_one() (
+	set -eu
+
+	input=$1
+	case $input in
+		-*) input=./$input ;;
+	esac
+	if [ ! -f "$input" ]; then
+		printf 'compress: not a regular file: %s\n' "$1" >&2
+		return 1
+	fi
+
+	dir=$(dirname -- "$input")
+	name=$(basename -- "$input")
+	case $name in
+		*.*)
+			ext=${name##*.}
+			stem=${name%.*}
+			[ -n "$stem" ] || stem=$ext
+			;;
+		*)
+			printf 'compress: file has no recognized extension: %s\n' "$1" >&2
+			return 1
+			;;
+	esac
+
+	ext_lower=$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')
+	case $ext_lower in
+		png|apng) kind=png ;;
+		jpg|jpeg|jpe) kind=jpeg ;;
+		pdf) kind=pdf ;;
+		*)
+			printf 'compress: unsupported extension: %s\n' "$ext" >&2
+			return 1
+			;;
+	esac
+
+	case $kind in
+		png) tool_name=oxipng ;;
+		jpeg) tool_name=jpegoptim ;;
+		pdf) tool_name=qpdf ;;
+	esac
+	if ! command -v "$tool_name" >/dev/null 2>&1; then
+		printf 'compress: required tool is missing: %s\n' "$tool_name" >&2
+		return 1
+	fi
+	if [ -n "$TARGET_BYTES" ] && [ "$ext_lower" = apng ]; then
+		printf 'compress: size-target mode for animated PNG is unsupported; use lossless mode\n' >&2
+		return 1
+	fi
+
+	output=$dir/${stem}_compressed.$ext
+	if [ -e "$output" ] || [ -L "$output" ]; then
+		printf 'compress: output already exists: %s\n' "$output" >&2
+		return 1
+	fi
+
+	original_size=$(file_size "$input") || return 1
+	tmpdir=$(mktemp -d "$dir/.compress.XXXXXX") || {
+		printf 'compress: cannot create a temporary directory in %s\n' "$dir" >&2
+		return 1
+	}
+	trap 'rm -rf -- "$tmpdir"' EXIT
+	trap 'exit 1' HUP INT TERM
+	work=$tmpdir/$name
+	result_quality='lossless optimization'
+
+	case $kind in
+		png)
+			oxipng -o 2 --out "$work" "$input" >/dev/null || {
+				printf 'compress: PNG optimization failed: %s\n' "$1" >&2
+				return 1
+			}
+			;;
+		jpeg)
+			cp -p -- "$input" "$work" || return 1
+			# No --max/--size: jpegoptim stays in lossless Huffman mode.
+			jpegoptim --quiet --strip-none "$work" || {
+				printf 'compress: JPEG optimization failed: %s\n' "$1" >&2
+				return 1
+			}
+			;;
+		pdf)
+			qpdf --warning-exit-0 --object-streams=generate --compress-streams=y \
+				--recompress-flate --compression-level=9 "$input" "$work" || {
+				printf 'compress: PDF optimization failed: %s\n' "$1" >&2
+				return 1
+			}
+			;;
+	esac
+
+	# Use the original if a lossless optimizer expands the file.
+	lossless_size=$(file_size "$work") || return 1
+	if [ "$lossless_size" -gt "$original_size" ]; then
+		cp -p -- "$input" "$work" || return 1
+		lossless_size=$original_size
+	fi
+
+	if [ -n "$TARGET_BYTES" ] && [ "$lossless_size" -gt "$TARGET_BYTES" ]; then
+		case $kind in
+			png)
+				if ! command -v pngquant >/dev/null 2>&1; then
+					printf 'compress: pngquant is required for a PNG size target\n' >&2
+					return 1
+				fi
+				png_target "$input" "$work" "$tmpdir" "$TARGET_BYTES" || return 1
+				;;
+			jpeg)
+				jpeg_target "$input" "$work" "$tmpdir" "$TARGET_BYTES" || return 1
+				;;
+			pdf)
+				if ! command -v qpdf >/dev/null 2>&1; then
+					printf 'compress: qpdf is required for a PDF size target\n' >&2
+					return 1
+				fi
+				pdf_target "$input" "$work" "$tmpdir" "$TARGET_BYTES" || return 1
+				;;
+		esac
+	fi
+
+	after=$(file_size "$work") || return 1
+	if [ -n "$TARGET_BYTES" ] && [ "$after" -gt "$TARGET_BYTES" ]; then
+		printf 'compress: refusing to create an output above the requested size\n' >&2
+		return 1
+	fi
+	chmod --reference="$input" "$work" || return 1
+	touch -r "$input" "$work" || return 1
+
+	# Use a no-clobber rename so an existing copy is never overwritten.
+	mv -n -- "$work" "$output"
+	if [ -e "$work" ]; then
+		printf 'compress: output appeared during processing; left it untouched: %s\n' "$output" >&2
+		return 1
+	fi
+
+	if [ -n "$TARGET_BYTES" ]; then
+		printf 'Created %s (%s -> %s bytes; target %s bytes; %s)\n' \
+			"$output" "$original_size" "$after" "$TARGET_BYTES" "$result_quality"
+	elif [ "$after" -lt "$original_size" ]; then
+		saved=$(( (original_size - after) * 100 / original_size ))
+		printf 'Created %s (%s -> %s bytes, %s%% smaller; lossless)\n' \
+			"$output" "$original_size" "$after" "$saved"
+	else
+		printf 'Created %s (%s bytes; no lossless size reduction)\n' \
+			"$output" "$after"
+	fi
+)
+
+if [ "$#" -eq 0 ]; then
+	usage >&2
+	exit 2
+fi
+
+while [ "$#" -gt 0 ]; do
+	case $1 in
+		-h|--help)
+			usage
+			exit 0
+			;;
+		-s|--size)
+			if [ "$#" -lt 2 ] || [ -n "${size_input+x}" ]; then
+				usage >&2
+				exit 2
+			fi
+			size_input=$2
+			shift 2
+			;;
+		--size=*)
+			if [ -n "${size_input+x}" ]; then
+				printf 'compress: specify --size only once\n' >&2
+				exit 2
+			fi
+			size_input=${1#--size=}
+			shift
+			;;
+		--)
+			shift
+			break
+			;;
+		-*)
+			printf 'compress: unknown option: %s\n' "$1" >&2
+			usage >&2
+			exit 2
+			;;
+		*)
+			break
+			;;
+	esac
+done
+
+if [ "${size_input+x}" = x ]; then
+	TARGET_BYTES=$(parse_size "$size_input") || {
+		printf 'compress: invalid size: %s\n' "$size_input" >&2
+		usage >&2
+		exit 2
+	}
+fi
+
+if [ "$#" -eq 0 ]; then
+	usage >&2
+	exit 2
+fi
+
+status=0
+for file do
+	compress_one "$file" || status=1
+done
+exit "$status"

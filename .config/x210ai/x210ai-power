@@ -1,5 +1,5 @@
 #!/bin/sh
-# Select a conservative CPU profile on battery and balanced operation on AC.
+# Select power and display profiles from the current AC/battery state.
 
 set -u
 
@@ -18,7 +18,76 @@ apply_profile() {
     [ "$current" = "$profile" ] || powerprofilesctl set "$profile" >/dev/null 2>&1 || true
 }
 
+apply_refresh_rate() {
+	command -v xrandr >/dev/null 2>&1 || return 0
+	[ -n "${DISPLAY:-}" ] || return 0
+
+	rate=60
+	is_on_ac && rate=165
+	current=$(xrandr --current 2>/dev/null | awk '
+		$1 == "2560x1600" {
+			for (i = 2; i <= NF; i++) {
+				if (index($i, "*")) {
+					gsub(/[^0-9.]/, "", $i)
+					printf "%d", $i
+					exit
+				}
+			}
+		}')
+	[ "$current" = "$rate" ] || \
+		xrandr --output eDP-1 --mode 2560x1600 --rate "$rate" >/dev/null 2>&1 || true
+}
+
+set_brightness_percent() {
+	percent=$1
+	case $percent in ''|*[!0-9]*) return 1 ;; esac
+	[ "$percent" -ge 1 ] && [ "$percent" -le 100 ] || return 1
+	command -v busctl >/dev/null 2>&1 || return 1
+	session_id=$(loginctl show-user "$(id -u)" -p Display --value 2>/dev/null || true)
+	[ -n "$session_id" ] || return 1
+	session_path=$(busctl --system call org.freedesktop.login1 \
+		/org/freedesktop/login1 org.freedesktop.login1.Manager \
+		GetSession s "$session_id" 2>/dev/null | awk -F '"' 'NF >= 2 { print $2 }')
+	[ -n "$session_path" ] || return 1
+
+	for device in /sys/class/backlight/*; do
+		[ -r "$device/max_brightness" ] || continue
+		maximum=$(cat "$device/max_brightness") || continue
+		case $maximum in ''|*[!0-9]*) continue ;; esac
+		[ "$maximum" -gt 0 ] || continue
+		target=$((maximum * percent / 100))
+		[ "$target" -gt 0 ] || target=1
+		name=${device##*/}
+		busctl --system call org.freedesktop.login1 "$session_path" \
+			org.freedesktop.login1.Session SetBrightness \
+			ssu backlight "$name" "$target" >/dev/null 2>&1 || return 1
+		pkill -RTMIN+23 -x dwmblocks 2>/dev/null || :
+		return 0
+	done
+	return 1
+}
+
+apply_brightness_profile() {
+	if is_on_ac; then
+		source=ac
+		percent=90
+	else
+		source=battery
+		percent=60
+	fi
+
+	state_dir=${XDG_RUNTIME_DIR:-"$HOME/.cache"}/x210ai-power
+	state_file=$state_dir/source
+	mkdir -p "$state_dir" 2>/dev/null || return 0
+	previous=$(cat "$state_file" 2>/dev/null || true)
+	[ "$previous" = "$source" ] && return 0
+	set_brightness_percent "$percent" || return 0
+	printf '%s\n' "$source" > "$state_file"
+}
+
 while :; do
     apply_profile
+    apply_refresh_rate
+    apply_brightness_profile
     sleep 30
 done

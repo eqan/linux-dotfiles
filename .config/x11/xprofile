@@ -30,7 +30,7 @@ setbg &			# set the background with the `setbg` script
 # (gray-screen/X-session crashes). Keep the session uncomposited for stability.
 # PipeWire runs as a systemd user service with socket activation. Starting it
 # here races systemd for the same sockets and leaves audio unavailable.
-autostart="mpd dunst unclutter remapd"
+autostart="dunst unclutter remapd"
 
 for program in $autostart; do
 	pidof -sx "$program" || "$program" &

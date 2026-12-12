@@ -1,0 +1,382 @@
+diff --git a/editor/wdata.h b/editor/wdata.h
+index 40787da..54a92e2 100644
+--- a/editor/wdata.h
++++ b/editor/wdata.h
+@@ -68,6 +68,8 @@ struct EnterWindowData
+ 
+   int row;                        ///< Cursor row
+   int col;                        ///< Cursor column
++
++  void *suggestions;              ///< Optional live address suggestions
+ };
+ 
+ #endif /* MUTT_EDITOR_WDATA_H */
+diff --git a/editor/window.c b/editor/window.c
+index 5efc870..61ebc0c 100644
+--- a/editor/window.c
++++ b/editor/window.c
+@@ -27,10 +27,15 @@
+  */
+ 
+ #include "config.h"
++#include <ctype.h>
+ #include <stdbool.h>
+ #include <string.h>
+ #include <wchar.h>
++#include <wctype.h>
+ #include "mutt/lib.h"
++#include "address/lib.h"
++#include "alias/alias.h"
++#include "alias/lib.h"
+ #include "core/lib.h"
+ #include "gui/lib.h"
+ #include "mutt.h"
+@@ -44,6 +49,30 @@
+ #include "state.h"
+ #include "wdata.h"
+ 
++#define ADDRESS_SUGGESTION_LIMIT 5
++#define ADDRESS_SUGGESTION_MIN_CHARS 2
++
++struct AddressSuggestion
++{
++  const struct Address *address;
++  int score;
++  size_t order;
++};
++
++struct AddressSuggestionData
++{
++  struct MuttWindow *win;
++  struct EnterState *state;
++  struct AddressSuggestion items[ADDRESS_SUGGESTION_LIMIT];
++  size_t count;
++  size_t token_start;
++  bool suppressed;
++};
++
++static void address_suggestions_update(struct AddressSuggestionData *data);
++static void address_suggestion_accept(struct EnterWindowData *wdata,
++                                      struct AddressSuggestionData *data);
++
+ /// Help Bar for the Command Line Editor
+ static const struct Mapping EditorHelp[] = {
+   // clang-format off
+@@ -188,8 +217,42 @@ static int enter_repaint(struct MuttWindow *win)
+     return 0;
+ 
+   struct EnterWindowData *wdata = win->wdata;
++  struct AddressSuggestionData *suggestions = wdata->suggestions;
++  const int prompt_row = (suggestions && (suggestions->count > 0)) ?
++                             (win->state.rows - 1) : 0;
++
++  if (suggestions && (suggestions->count > 0))
++  {
++    const size_t visible = MIN(suggestions->count, (size_t) MAX(0, prompt_row));
++    for (size_t i = 0; i < visible; i++)
++    {
++      struct Buffer *line = buf_pool_get();
++      buf_reset(line);
++      mutt_window_clearline(win, i);
++      mutt_window_move(win, i, 0);
++      mutt_curses_set_color_by_id((i == 0) ? MT_COLOR_INDICATOR : MT_COLOR_NORMAL);
++      buf_add_printf(line, "%c ", (i == 0) ? '>' : ' ');
++      mutt_addr_write(line, (struct Address *) suggestions->items[i].address, true);
++
++      wchar_t *wide = NULL;
++      size_t wide_cap = 0;
++      const size_t wide_len = mutt_mb_mbstowcs(&wide, &wide_cap, 0, buf_string(line));
++      int col = 0;
++      for (size_t j = 0; j < wide_len; j++)
++      {
++        const int width = mutt_mb_wcwidth(wide[j]);
++        if ((width < 0) || ((col + width) > win->state.cols))
++          break;
++        my_addwch(win, wide[j]);
++        col += width;
++      }
++      FREE(&wide);
++      mutt_curses_set_color_by_id(MT_COLOR_NORMAL);
++      buf_pool_release(&line);
++    }
++  }
+ 
+-  mutt_window_clearline(win, 0);
++  mutt_window_clearline(win, prompt_row);
+   mutt_curses_set_normal_backed_color_by_id(MT_COLOR_PROMPT);
+   mutt_window_addstr(win, wdata->prompt);
+   mutt_curses_set_color_by_id(MT_COLOR_NORMAL);
+@@ -217,7 +280,7 @@ static int enter_repaint(struct MuttWindow *win)
+           wdata->state->wbuf, wdata->state->lastchar,
+           mutt_mb_wcswidth(wdata->state->wbuf, wdata->state->curpos) - (width / 2));
+     }
+-    mutt_window_move(win, 0, prompt_length);
++    mutt_window_move(win, prompt_row, prompt_length);
+     int w = 0;
+     for (size_t i = wdata->state->begin; i < wdata->state->lastchar; i++)
+     {
+@@ -227,7 +290,7 @@ static int enter_repaint(struct MuttWindow *win)
+       my_addwch(win, wdata->state->wbuf[i]);
+     }
+     mutt_window_clrtoeol(win);
+-    mutt_window_move(win, 0,
++    mutt_window_move(win, prompt_row,
+                      prompt_length +
+                          mutt_mb_wcswidth(wdata->state->wbuf + wdata->state->begin,
+                                           wdata->state->curpos - wdata->state->begin));
+@@ -239,6 +302,152 @@ static int enter_repaint(struct MuttWindow *win)
+   return 0;
+ }
+ 
++/**
++ * address_match_score - Score how well an alias matches a typed prefix
++ */
++static int address_match_score(const struct Alias *alias, const struct Address *addr,
++                               const char *query)
++{
++  const char *mailbox = buf_string(addr->mailbox);
++  const char *personal = buf_string(addr->personal);
++
++  if (mutt_istr_startswith(mailbox, query))
++    return 0;
++  if (mutt_istr_startswith(alias->name, query))
++    return 1;
++  if (mutt_istr_startswith(personal, query))
++    return 2;
++  if (mutt_istr_find(mailbox, query))
++    return 3;
++  if (mutt_istr_find(alias->name, query))
++    return 4;
++  if (mutt_istr_find(personal, query))
++    return 5;
++  return -1;
++}
++
++/**
++ * address_suggestions_insert - Keep the five best unique addresses
++ */
++static void address_suggestions_insert(struct AddressSuggestionData *data,
++                                       const struct Address *addr, int score,
++                                       size_t order)
++{
++  for (size_t i = 0; i < data->count; i++)
++  {
++    if (!mutt_istr_equal(buf_string(data->items[i].address->mailbox),
++                         buf_string(addr->mailbox)))
++      continue;
++    if ((score > data->items[i].score) ||
++        ((score == data->items[i].score) && (order >= data->items[i].order)))
++      return;
++    for (size_t j = i; (j + 1) < data->count; j++)
++      data->items[j] = data->items[j + 1];
++    data->count--;
++    break;
++  }
++
++  size_t at = data->count;
++  for (size_t i = 0; i < data->count; i++)
++  {
++    if ((score < data->items[i].score) ||
++        ((score == data->items[i].score) && (order < data->items[i].order)))
++    {
++      at = i;
++      break;
++    }
++  }
++
++  if ((at >= ADDRESS_SUGGESTION_LIMIT) &&
++      (data->count >= ADDRESS_SUGGESTION_LIMIT))
++    return;
++  if (data->count < ADDRESS_SUGGESTION_LIMIT)
++    data->count++;
++  for (size_t i = data->count - 1; i > at; i--)
++    data->items[i] = data->items[i - 1];
++  data->items[at] = (struct AddressSuggestion) { addr, score, order };
++}
++
++/**
++ * address_suggestions_update - Search loaded NeoMutt aliases for the current token
++ */
++static void address_suggestions_update(struct AddressSuggestionData *data)
++{
++  if (!data || !data->state || !data->win)
++    return;
++
++  data->count = 0;
++  size_t start = data->state->curpos;
++  while ((start > 0) && (data->state->wbuf[start - 1] != L','))
++    start--;
++  while ((start < data->state->curpos) && iswspace(data->state->wbuf[start]))
++    start++;
++  data->token_start = start;
++
++  struct Buffer *query_buf = buf_pool_get();
++  buf_mb_wcstombs(query_buf, data->state->wbuf + start,
++                  data->state->curpos - start);
++  char query[1024] = { 0 };
++  mutt_str_copy(query, buf_string(query_buf), sizeof(query));
++  buf_pool_release(&query_buf);
++
++  char *prefix = query;
++  while (*prefix && isspace((unsigned char) *prefix))
++    prefix++;
++  while ((*prefix == '<') || (*prefix == '"') || (*prefix == '\''))
++    prefix++;
++  size_t prefix_len = strlen(prefix);
++  while ((prefix_len > 0) && ((prefix[prefix_len - 1] == '>') ||
++                              (prefix[prefix_len - 1] == '"') ||
++                              (prefix[prefix_len - 1] == '\'')))
++    prefix[--prefix_len] = '\0';
++
++  if (!data->suppressed && (prefix_len >= ADDRESS_SUGGESTION_MIN_CHARS))
++  {
++    struct Alias *alias = NULL;
++    size_t order = 0;
++    TAILQ_FOREACH(alias, &Aliases, entries)
++    {
++      struct Address *addr = TAILQ_FIRST(&alias->addr);
++      if (addr && !addr->group && addr->mailbox)
++      {
++        const int score = address_match_score(alias, addr, prefix);
++        if (score >= 0)
++          address_suggestions_insert(data, addr, score, order);
++      }
++      order++;
++    }
++  }
++
++  const int requested_rows = (data->count > 0) ? (int) data->count + 1 : 1;
++  if (requested_rows != data->win->req_rows)
++  {
++    data->win->req_rows = requested_rows;
++    mutt_window_reflow(NULL);
++  }
++  data->win->actions |= WA_REPAINT;
++}
++
++/**
++ * address_suggestion_accept - Replace the current recipient prefix with its best match
++ */
++static void address_suggestion_accept(struct EnterWindowData *wdata,
++                                      struct AddressSuggestionData *data)
++{
++  if (!wdata || !data || (data->count == 0))
++    return;
++
++  replace_part(wdata->state, data->token_start,
++               buf_string(data->items[0].address->mailbox));
++  data->suppressed = true;
++  data->count = 0;
++  if (data->win->req_rows != 1)
++  {
++    data->win->req_rows = 1;
++    mutt_window_reflow(NULL);
++  }
++}
++
+ /**
+  * enter_recursor - Recursor the Window - Implements MuttWindow::recursor() - @ingroup window_recursor
+  */
+@@ -282,6 +491,12 @@ int mw_get_field(const char *prompt, struct Buffer *buf, CompletionFlags complet
+   int rc = 0;
+ 
+   struct EnterState *es = enter_state_new();
++  const bool live_addresses = (hclass == HC_ALIAS) &&
++                              (comp_api == &CompleteAliasOps);
++  struct AddressSuggestionData address_suggestions = {
++    .win = win,
++    .state = es,
++  };
+ 
+   win->help_data = EditorHelp;
+   win->help_menu = MENU_EDITOR;
+@@ -290,9 +505,20 @@ int mw_get_field(const char *prompt, struct Buffer *buf, CompletionFlags complet
+   struct MuttWindow *old_focus = window_set_focus(win);
+ 
+   mbstate_t mbstate = { 0 };
+-  // clang-format off
+-  struct EnterWindowData wdata = { buf, complete, es, hclass, comp_api, cdata, prompt, ENTER_REDRAW_NONE, (complete & MUTT_COMP_PASS), true, NULL, 0, &mbstate, 0, false, NULL, 0, 0 };
+-  // clang-format on
++  struct EnterWindowData wdata = {
++    .buffer = buf,
++    .flags = complete,
++    .state = es,
++    .hclass = hclass,
++    .comp_api = comp_api,
++    .cdata = cdata,
++    .prompt = prompt,
++    .redraw = ENTER_REDRAW_NONE,
++    .pass = (complete & MUTT_COMP_PASS),
++    .first = true,
++    .mbstate = &mbstate,
++    .suggestions = live_addresses ? &address_suggestions : NULL,
++  };
+ 
+   win->wdata = &wdata;
+   win->wdata_free = NULL; // No need, we hold the data
+@@ -315,6 +541,8 @@ int mw_get_field(const char *prompt, struct Buffer *buf, CompletionFlags complet
+     wdata.redraw = ENTER_REDRAW_LINE;
+     wdata.first = false;
+   }
++  if (live_addresses)
++    address_suggestions_update(&address_suggestions);
+ 
+   do
+   {
+@@ -345,11 +573,29 @@ int mw_get_field(const char *prompt, struct Buffer *buf, CompletionFlags complet
+         else
+           mutt_debug(LL_DEBUG5, "Got char %c (0x%02x)\n", event.ch, event.ch);
+ 
++        if (live_addresses && address_suggestions.suppressed &&
++            (event.ch != '\r') && (event.ch != '\n') && (event.ch != '\t'))
++          address_suggestions.suppressed = false;
++
++        if (live_addresses && (address_suggestions.count > 0) &&
++            (event.ch == '\t'))
++        {
++          address_suggestion_accept(&wdata, &address_suggestions);
++          win->actions |= WA_REPAINT;
++          continue;
++        }
++
++        if (live_addresses && (address_suggestions.count > 0) &&
++            ((event.ch == '\r') || (event.ch == '\n')))
++          address_suggestion_accept(&wdata, &address_suggestions);
++
+         if (self_insert(&wdata, event.ch))
+         {
+           rc = 0;
+           goto bye;
+         }
++        if (live_addresses)
++          address_suggestions_update(&address_suggestions);
+         win->actions |= WA_REPAINT;
+         continue;
+       }
+@@ -363,6 +609,17 @@ int mw_get_field(const char *prompt, struct Buffer *buf, CompletionFlags complet
+       if ((event.op != OP_EDITOR_COMPLETE) && (event.op != OP_EDITOR_COMPLETE_QUERY))
+         wdata.tabs = 0;
+       wdata.redraw = ENTER_REDRAW_LINE;
++      if (live_addresses && address_suggestions.suppressed)
++        address_suggestions.suppressed = false;
++
++      if (live_addresses && (event.op == OP_EDITOR_COMPLETE) &&
++          (address_suggestions.count > 0))
++      {
++        address_suggestion_accept(&wdata, &address_suggestions);
++        win->actions |= WA_REPAINT;
++        continue;
++      }
++
+       int rc_disp = enter_function_dispatcher(win, event.op);
+       switch (rc_disp)
+       {
+@@ -388,6 +645,8 @@ int mw_get_field(const char *prompt, struct Buffer *buf, CompletionFlags complet
+         default:
+           mutt_beep(false);
+       }
++      if (live_addresses)
++        address_suggestions_update(&address_suggestions);
+     } while (!wdata.done);
+ 
+   bye:

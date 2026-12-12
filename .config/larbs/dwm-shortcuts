@@ -1,0 +1,165 @@
+# Adapted from Luke Smith's LARBS guide and checked against the active X210Ai bindings.
+# Letters are case-sensitive: lower-case letters are unshifted; Shift is shown explicitly.
+# Mod means the Super / Windows key. Entries include global and common application shortcuts.
+# Format: KEY<TAB>AREA<TAB>ACTION
+Mod+F1	Help	Search this complete shortcut catalog; type to filter and use arrows to browse
+Mod+Shift+F1	Help	Edit the active shortcut catalog in Neovim
+Mod+g	Notes	Open the Glues notebook in st
+Super	Keyboard	Mod means the Super / Windows key
+CapsLock tap / hold	Keyboard	Tap sends Escape; hold acts as Super
+Menu key	Keyboard	Acts as an alternate Super key
+Mod+grave	Text	Open emoji picker and copy selected emoji to clipboard
+Mod+Insert	Text	Choose a saved text snippet to type
+Mod+Return / Mod+x / XF86DOS	Terminal	Open st terminal
+Mod+s / Mod+d / Mod+Ctrl+s	Apps	Search and launch applications
+Mod+Shift+d	Apps	Open password manager menu
+Mod+w / Mod+b / XF86WWW	Browser	Open Zen Browser
+Mod+Ctrl+b	Bluetooth	Open Bluetooth device menu
+Mod+Ctrl+Shift+b	Bluetooth	Show Bluetooth and audio status
+Mod+e / XF86Mail	Email	Open NeoMutt
+Mod+Shift+e	Contacts	Open address book
+Mod+r / XF86MyComputer	Files	Open lf; the hardware key opens it at /
+Mod+Shift+r / XF86TaskPane	System	Open system monitor
+Mod+n	Notes	Open Vimwiki in Neovim
+Mod+Shift+n	News	Open Newsboat
+Mod+m	Music	Open ncmpcpp
+Mod+Shift+w	Network	Open NetworkManager text menu
+Mod+f	Windows	Toggle focused window fullscreen
+Mod+Shift+f	Windows	Switch to floating layout
+Mod+Shift+Space	Windows	Toggle floating for the focused window
+Mod+q / Mod+c	Windows	Close focused window
+Mod+Shift+q	System	Open shutdown and reboot menu
+Mod+Backspace / Mod+Shift+Backspace	System	Open system actions
+Mod+h / Mod+l	Windows	Focus previous / next window
+Mod+j / Mod+k	Windows	Focus next / previous window
+Mod+v	Windows	Focus master window
+Mod+Shift+j / Mod+Shift+k	Windows	Move focused window through stack
+Mod+Shift+v	Windows	Move focused window to top of stack
+Mod+Ctrl+h / Mod+Ctrl+k	Windows	Move focused window backward in stack
+Mod+Ctrl+j / Mod+Ctrl+l	Windows	Move focused window forward in stack
+Mod+Left / Mod+Right	Monitors	Focus previous / next monitor
+Mod+Shift+Left / Mod+Shift+Right	Monitors	Send focused window to previous / next monitor
+Mod+1…9	Workspaces	View workspace 1 through 9
+Mod+Ctrl+1…9	Workspaces	Toggle workspace into current view
+Mod+Shift+1…9	Workspaces	Send focused window to workspace 1 through 9
+Mod+Ctrl+Shift+1…9	Workspaces	Toggle workspace tag on focused window
+Mod+0	Workspaces	View all workspaces
+Mod+Shift+0	Workspaces	Show focused window on all workspaces
+Mod+Tab / Mod+Backslash	Workspaces	Switch to previous workspace view
+Mod+PageUp	Workspaces	View previous workspace
+Mod+Semicolon / Mod+PageDown	Workspaces	View next workspace
+Mod+Shift+g / Mod+Shift+PageUp	Workspaces	Move focused window to previous workspace
+Mod+Shift+Semicolon / Mod+Shift+PageDown	Workspaces	Move focused window to next workspace
+Mod+t	Layout	Tile layout and return regular windows to tiling
+Mod+Shift+t	Layout	Horizontal master and stack tiling
+Mod+Space	Layout	Switch between current and previous layout
+Mod+y	Layout	Spiral layout
+Mod+Shift+y	Layout	Dwindle layout
+Mod+u	Layout	Deck layout
+Mod+Shift+u	Layout	Monocle layout
+Mod+i	Layout	Centered master layout
+Mod+Shift+i	Layout	Centered floating master layout
+Mod+Shift+Return	Layout	Promote focused window to master
+Mod+o / Mod+Shift+o	Layout	Increase / decrease master window count
+Mod+Shift+h / Mod+Shift+l	Layout	Shrink / grow master area
+Mod+a	Gaps	Toggle window gaps
+Mod+Shift+a	Gaps	Restore default window gaps
+Mod+z	Gaps	Increase gaps
+Mod+Shift+apostrophe	Gaps	Toggle smart gaps
+Mod+apostrophe	Windows	Toggle terminal scratchpad
+Mod+p	Music	Toggle MPD playback
+Mod+Shift+p	Music	Pause MPD and MPV playback
+Mod+comma	Music	Play previous track
+Mod+Shift+comma	Music	Restart current track
+Mod+period	Music	Play next track
+Mod+Shift+period	Music	Toggle repeat
+Mod+BracketLeft / Mod+BracketRight	Music	Seek backward / forward 10 seconds
+Mod+Shift+BracketLeft / Mod+Shift+BracketRight	Music	Seek backward / forward 60 seconds
+Mod+minus / Mod+equal	Audio	Decrease / increase volume by 5 percent
+Mod+Shift+minus / Mod+Shift+equal	Audio	Decrease / increase volume by 15 percent
+Mod+Shift+m / XF86AudioMute	Audio	Toggle output mute
+XF86AudioRaiseVolume / XF86AudioLowerVolume	Audio	Adjust volume by 3 percent
+XF86AudioPlay / XF86AudioPause	Music	Play / pause MPD
+XF86AudioStop	Music	Stop MPD
+XF86AudioPrev / XF86AudioNext	Music	Play previous / next track
+XF86AudioRewind / XF86AudioForward	Music	Seek backward / forward 10 seconds
+XF86AudioMedia	Music	Open ncmpcpp
+XF86AudioMicMute	Audio	Toggle microphone mute
+Mod+F3	Display	Choose display profile
+Mod+F4	Audio	Open pulsemixer
+Mod+F5	Display	Reload Xresources theme
+Mod+F6	Downloads	Open Transmission terminal client
+Mod+F7	Downloads	Toggle Transmission daemon
+Mod+F8	Email	Sync mail
+Mod+F9	Drives	Mount a drive
+Mod+F10	Drives	Unmount a drive
+Mod+F11	Camera	Open Insta360 Link 2C 4K viewer
+Mod+Shift+F11	Display	Toggle night mode / blue light filter
+Mod+Shift+b	Windows	Toggle dwm status bar
+Mod+F12	Keyboard	Reload keyboard mappings
+Mod+Shift+c	Camera	Toggle floating camera preview
+Mod+Shift+s	Screenshots	Choose and capture screen area
+Print	Screenshots	Capture full screen to a PNG file
+Shift+Print	Screenshots	Choose screen area to capture
+Mod+Print	Recording	Open screen recording menu
+Mod+Shift+Print / Mod+Delete	Recording	Stop screen recording
+Mod+ScrollLock	Keyboard	Toggle on-screen key display
+XF86Calculator	Tools	Open calculator
+XF86Sleep	Power	Suspend system
+XF86ScreenSaver	Power	Lock screen and turn display off
+XF86Launch1	Display	Turn display off
+XF86MonBrightnessUp / XF86MonBrightnessDown	Display	Increase / decrease screen brightness
+XF86TouchpadToggle	Input	Toggle touchpad
+XF86TouchpadOff / XF86TouchpadOn	Input	Disable / enable touchpad
+Mod+Mouse1	Mouse	Drag focused window to move it
+Mouse2 on window title	Windows	Promote focused window to master
+MouseWheel on workspace bar	Workspaces	View previous / next workspace
+Mouse2 on root	Windows	Toggle dwm status bar
+Shift+Mouse3 on status bar	Status bar	Open dwmblocks config in Neovim
+Left-click Night light status icon	Display	Choose Night or Off
+Click a status icon	Status bar	Run that widget’s click action
+Mod+Mouse2	Gaps	Restore default gaps
+Mod+Mouse3	Mouse	Drag focused window to resize it
+Mod+MouseWheel	Gaps	Adjust gaps
+Mouse1 on workspace tag	Workspaces	View that workspace
+Mouse3 on workspace tag	Workspaces	Toggle that workspace into view
+Mod+Mouse1 on workspace tag	Workspaces	Send focused window to that workspace
+Mod+Mouse3 on workspace tag	Workspaces	Toggle that tag on focused window
+Zsh Esc	Shell	Switch from insert mode to vi command mode
+Zsh i	Shell	Return to insert mode
+Ctrl+o	Shell	Open lf and change to its last directory on exit
+Ctrl+a	Shell	Open the bc calculator
+Ctrl+f	Shell	Choose a directory with fzf and cd to it
+Ctrl+e	Shell	Edit the current command line in Neovim
+Tab	Shell	Complete commands and paths; use j / k in the completion menu
+D (lf)	Files	Delete the current or selected files
+M (lf)	Files	Cut files to move; go to destination and press p
+C (lf)	Files	Copy files; go to destination and press p
+R (lf)	Files	Rename the current file
+Space (lf)	Files	Select or unselect a file
+e (lf)	Files	Open the selected text file in Neovim
+P (lf)	Files	Remove links and annotations from a selected PDF
+Ctrl+Shift+h	Clipboard	Open or hide clipboard history
+j / k (clipboard)	Clipboard	Move through clipboard entries in Vim navigation mode
+gg / G (clipboard)	Clipboard	Jump to first / last clipboard entry
+Ctrl+d / Ctrl+u (clipboard)	Clipboard	Move one page down / up in history
+i (clipboard)	Clipboard	Enter insert mode to search history
+Ctrl+Space (clipboard)	Clipboard	Toggle navigation / insert mode
+Enter / Esc (clipboard)	Clipboard	Paste the selected entry / close clipboard
+Alt+e / Alt+n (Neovim)	Neovim	Toggle the lf sidebar
+Alt+t (Neovim)	Neovim	Toggle the shell panel
+Alt+g (Neovim)	Neovim	Toggle Vimagit change review
+Alt+Shift+m (Neovim)	Neovim	Open Vimagit directly
+Alt+p (Neovim)	Neovim	Preview Markdown, LaTeX, or HTML
+Alt+c (Neovim)	Neovim	Compile the current file
+Ctrl+s (Neovim)	Neovim	Save the current buffer
+Ctrl+Backslash then Ctrl+n (Neovim)	Neovim	Leave terminal input mode
+Ctrl+h / Ctrl+j / Ctrl+k / Ctrl+l (Neovim)	Neovim	Move between splits
+Alt+l then r / a / d (Neovim)	Neovim	Rename symbol / code action / diagnostic (Rust LSP)
+Alt+v (Neovim)	Neovim	Open the Vimwiki index
+h / j / k / l (Zathura)	PDF viewer	Navigate pages and scroll
+s / a (Zathura)	PDF viewer	Fit page width / fit whole page
+K / J (Zathura)	PDF viewer	Zoom in / out
+/ (Zathura)	PDF viewer	Search text
+u / d (Zathura)	PDF viewer	Scroll half a page up / down
+q (Zathura)	PDF viewer	Close the viewer

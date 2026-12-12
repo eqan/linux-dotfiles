@@ -58,7 +58,7 @@ def main() -> int:
         try:
             subprocess.run(
                 [
-                    "lf",
+                    "lfub",
                     "-command",
                     'set promptfmt "Space: select, l: attach, q: cancel [%w] %S"',
                     "-selection-path",

@@ -7,5 +7,15 @@
 *.tar.gz
 
 # Local runtime data
+__pycache__/
+*.pyc
 .cache/
 .local/state/
+/.local/src/dwm/dwm
+/.local/src/dmenu/dmenu
+/.local/src/st/st
+/.local/src/dwmblocks/dwmblocks
+/.local/src/clipboardd/clipboardd
+/.local/src/clipboardd/clipboard-show
+/.local/src/clipboardd/clipboard-menu
+/.local/src/clipboardd/clipboard-restore

@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Render Mermaid fences as EPS images for Lowdown's groff PDF output."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+OPEN_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def find_mmdc() -> list[str]:
+    installed = shutil.which("mmdc")
+    if installed:
+        return [installed]
+
+    cache = Path.home() / ".npm" / "_npx"
+    matches = [path for path in cache.glob("*/node_modules/.bin/mmdc") if path.is_file()] if cache.is_dir() else []
+    if matches:
+        matches.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+        return [str(matches[0])]
+
+    npx = shutil.which("npx")
+    if npx:
+        return [npx, "--yes", "@mermaid-js/mermaid-cli@11"]
+    raise RuntimeError("Mermaid preview needs Node.js/npm; install nodejs and npm.")
+
+
+def find_mermaid_fences(lines: list[str]) -> list[tuple[int, int, str]]:
+    found: list[tuple[int, int, str]] = []
+    index = 0
+    while index < len(lines):
+        opening = OPEN_FENCE.match(lines[index])
+        language = opening.group(2).strip().split(maxsplit=1)[0:1] if opening else []
+        if not opening or not language or language[0].lower() != "mermaid":
+            index += 1
+            continue
+
+        marker = opening.group(1)
+        close_fence = re.compile(
+            r"^ {0,3}" + re.escape(marker[0]) + "{" + str(len(marker)) + r",}[ \t]*$"
+        )
+        end = index + 1
+        while end < len(lines) and not close_fence.match(lines[end]):
+            end += 1
+        if end == len(lines):
+            index += 1
+            continue
+
+        body = "\n".join(lines[index + 1 : end]).strip("\n")
+        found.append((index, end, body))
+        index = end + 1
+    return found
+
+
+def render_fences(diagrams: list[str], build_dir: Path) -> list[Path]:
+    mmdc = find_mmdc()
+    chromium = shutil.which("chromium")
+    pdftocairo = shutil.which("pdftocairo")
+    if not chromium or not pdftocairo:
+        raise RuntimeError("Mermaid preview needs Chromium and poppler's pdftocairo.")
+
+    source = build_dir / "diagrams.md"
+    output = build_dir / "diagrams-out.md"
+    puppeteer = build_dir / "puppeteer.json"
+    source.write_text(
+        "\n\n".join("```mermaid\n" + diagram + "\n```" for diagram in diagrams) + "\n",
+        encoding="utf-8",
+    )
+    puppeteer.write_text(
+        json.dumps({
+            "executablePath": chromium,
+            "args": ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"],
+        }),
+        encoding="utf-8",
+    )
+
+    try:
+        environment = os.environ.copy()
+        environment["PUPPETEER_SKIP_DOWNLOAD"] = "true"
+        subprocess.run(
+            [
+                *mmdc,
+                "-i", str(source),
+                "-o", str(output),
+                "-e", "pdf",
+                "-f",
+                "-j", "1",
+                "-p", str(puppeteer),
+            ],
+            check=True,
+            timeout=100,
+            env=environment,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Mermaid rendering exceeded 100 seconds.") from exc
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"Mermaid CLI failed with exit status {exc.returncode}.") from exc
+
+    eps_files: list[Path] = []
+    for number in range(1, len(diagrams) + 1):
+        pdf = build_dir / f"diagrams-out-{number}.pdf"
+        if not pdf.is_file() or pdf.stat().st_size == 0:
+            raise RuntimeError(f"Mermaid CLI did not create diagram {number}.")
+        prefix = build_dir / f"diagram-{number}"
+        try:
+            subprocess.run(
+                [pdftocairo, "-eps", str(pdf), str(prefix)],
+                check=True,
+                timeout=30,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(f"Converting Mermaid diagram {number} to EPS timed out.") from exc
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError(
+                f"pdftocairo failed converting Mermaid diagram {number} (exit {exc.returncode})."
+            ) from exc
+        # Poppler writes EPS to the exact output prefix (without an extension).
+        # Give it the conventional suffix so Lowdown/groff recognize it as EPS.
+        eps = prefix.with_suffix(".eps")
+        if not prefix.is_file() or prefix.stat().st_size == 0:
+            raise RuntimeError(f"Could not create the EPS image for diagram {number}.")
+        prefix.replace(eps)
+        eps_files.append(eps)
+    return eps_files
+
+
+def main() -> int:
+    if len(sys.argv) != 4:
+        print("Usage: markdown-mermaid INPUT.md OUTPUT.md BUILD_DIR", file=sys.stderr)
+        return 2
+
+    source_path, output_path, build_dir = map(Path, sys.argv[1:])
+    try:
+        original = source_path.read_text(encoding="utf-8")
+        lines = original.splitlines()
+        fences = find_mermaid_fences(lines)
+        if not fences:
+            return 3
+
+        build_dir.mkdir(parents=True, exist_ok=True)
+        eps_files = render_fences([body for _, _, body in fences], build_dir)
+
+        output_lines: list[str] = []
+        cursor = 0
+        for (start, end, _), eps in zip(fences, eps_files, strict=True):
+            output_lines.extend(lines[cursor:start])
+            output_lines.append(f"![Mermaid diagram]({eps.as_posix()})")
+            cursor = end + 1
+        output_lines.extend(lines[cursor:])
+        converted = "\n".join(output_lines)
+        if original.endswith("\n"):
+            converted += "\n"
+        output_path.write_text(converted, encoding="utf-8")
+        return 0
+    except (OSError, RuntimeError, UnicodeError) as exc:
+        print(f"markdown-mermaid: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Return at most five fast, relevance-ranked contacts for NeoMutt."""
+
+import os
+import sqlite3
+import sys
+from pathlib import Path
+
+
+def main() -> int:
+    query = " ".join(sys.argv[1:]).strip().casefold()
+    if len(query) < 2:
+        print("Type at least two letters to search your recent contacts.")
+        return 1
+    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    db_path = data_home / "neomutt" / "contacts.sqlite"
+    if not db_path.is_file():
+        print("Contact cache is being prepared; sync mail once, then try again.")
+        return 1
+    try:
+        db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.2)
+        rows = db.execute("SELECT address,name,communications,last_seen,search FROM contacts").fetchall()
+        db.close()
+    except sqlite3.Error:
+        print("Contact cache is updating; try the address search again shortly.")
+        return 1
+
+    def rank(row):
+        address, name, count, last_seen, searchable = row
+        folded_address, folded_name = address.casefold(), name.casefold()
+        if folded_address == query or folded_name == query:
+            match_rank = 0
+        elif folded_address.startswith(query):
+            match_rank = 1
+        elif folded_name.startswith(query):
+            match_rank = 2
+        elif any(part.startswith(query) for part in folded_name.split()):
+            match_rank = 3
+        elif query in folded_address.split("@", 1)[0]:
+            match_rank = 4
+        elif query in searchable:
+            match_rank = 5
+        else:
+            return None
+        return (match_rank, -count, -last_seen, folded_name, folded_address)
+
+    matches = []
+    for row in rows:
+        relevance = rank(row)
+        if relevance is not None:
+            matches.append((relevance, row))
+    matches.sort(key=lambda item: item[0])
+    print(f"Top {min(5, len(matches))} matching contacts (ranked by match, activity, recency):")
+    for _relevance, (address, name, count, _last_seen, _search) in matches[:5]:
+        print(f"{address}\t{name}\t{count} exchanges")
+    return 0 if matches else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

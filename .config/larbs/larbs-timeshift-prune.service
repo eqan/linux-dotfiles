@@ -1,0 +1,10 @@
+[Unit]
+Description=Prune expired Timeshift snapshots while preserving four newest
+After=local-fs.target
+ConditionPathExists=/etc/timeshift/timeshift.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/larbs-timeshift-prune
+Nice=10
+IOSchedulingClass=idle

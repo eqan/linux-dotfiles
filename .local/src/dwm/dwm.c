@@ -109,6 +109,7 @@ struct Client {
 	int bw, oldbw;
 	unsigned int tags;
 	int isfixed, isfloating, isurgent, neverfocus, oldstate, isfullscreen, isterminal, noswallow, issticky;
+	int islf, swallowfromlf;
 	pid_t pid;
 	Client *next;
 	Client *snext;
@@ -164,6 +165,8 @@ typedef struct {
 	int noswallow;
 	int monitor;
 	int issticky;
+	int islf;
+	int swallowfromlf;
 } Rule;
 
 /* Xresources preferences */
@@ -244,6 +247,7 @@ static void setclienttagprop(Client *c);
 static void setfocus(Client *c);
 static void setfullscreen(Client *c, int fullscreen);
 static void setlayout(const Arg *arg);
+static void tilelayout(const Arg *arg);
 static void setmfact(const Arg *arg);
 static void setup(void);
 static void seturgent(Client *c, int urg);
@@ -292,6 +296,7 @@ static void resource_load(XrmDatabase db, char *name, enum resource_type rtype, 
 
 static pid_t getparentprocess(pid_t p);
 static int isdescprocess(pid_t p, pid_t c);
+static int isdescprocessnamedbefore(pid_t p, pid_t c, const char *first, const char *second);
 static Client *swallowingclient(Window w);
 static Client *termforwin(const Client *c);
 static pid_t winpid(Window w);
@@ -371,6 +376,8 @@ applyrules(Client *c)
 			c->isfloating = r->isfloating;
 			c->noswallow  = r->noswallow;
 			c->issticky   = r->issticky;
+			c->islf = r->islf;
+			c->swallowfromlf = r->swallowfromlf;
 			c->tags |= r->tags;
 			if ((r->tags & SPTAGMASK) && r->isfloating) {
 				c->x = c->mon->wx + (c->mon->ww / 2 - WIDTH(c) / 2);
@@ -496,9 +503,13 @@ attachstack(Client *c)
 void
 swallow(Client *p, Client *c)
 {
-	if (c->noswallow || c->isterminal)
+	/* A Neovim preview can inherit its parent LF process; only direct LF opens
+	 * should override the no-swallow rule for document viewers. */
+	int fromlf = c->swallowfromlf && (p->islf ||
+		(p->pid && c->pid && isdescprocessnamedbefore(p->pid, c->pid, "lf", "nvim")));
+	if ((c->noswallow && !fromlf) || c->isterminal)
 		return;
-	if (!swallowfloating && c->isfloating)
+	if (!swallowfloating && c->isfloating && !fromlf)
 		return;
 
 	detach(c);
@@ -684,8 +695,13 @@ clientmessage(XEvent *e)
 			setfullscreen(c, (cme->data.l[0] == 1 /* _NET_WM_STATE_ADD    */
 				|| (cme->data.l[0] == 2 /* _NET_WM_STATE_TOGGLE */ && !c->isfullscreen)));
 	} else if (cme->message_type == netatom[NetActiveWindow]) {
-		if (c != selmon->sel && !c->isurgent)
+		/* The clipboard overlay must regain focus when it is shown again. */
+		if (strcmp(c->name, "Clipboard") == 0) {
+			focus(c);
+			restack(selmon);
+		} else if (c != selmon->sel && !c->isurgent) {
 			seturgent(c, 1);
+		}
 	}
 }
 
@@ -1818,6 +1834,18 @@ setlayout(const Arg *arg)
 		drawbar(selmon);
 }
 
+void
+tilelayout(const Arg *arg)
+{
+	Client *c;
+
+	for (c = selmon->clients; c; c = c->next)
+		if (ISVISIBLE(c) && !c->isfixed && !c->isfullscreen &&
+		    !c->issticky && !(c->tags & SPTAGMASK))
+			c->isfloating = 0;
+	setlayout(arg);
+}
+
 /* arg > 1.0 will set mfact absolutely */
 void
 setmfact(const Arg *arg)
@@ -2501,6 +2529,44 @@ isdescprocess(pid_t p, pid_t c)
 		c = getparentprocess(c);
 
 	return (int)c;
+}
+
+static int
+isdescprocessnamedbefore(pid_t p, pid_t c, const char *first, const char *second)
+{
+#if defined(__linux__)
+	char path[64], comm[256];
+	FILE *f;
+	pid_t parent;
+
+	while (p && c && p != c) {
+		snprintf(path, sizeof path, "/proc/%u/comm", (unsigned)c);
+		if ((f = fopen(path, "r"))) {
+			if (fgets(comm, sizeof comm, f) &&
+			    strncmp(comm, first, strlen(first)) == 0 &&
+			    (comm[strlen(first)] == 10 || comm[strlen(first)] == 0)) {
+				fclose(f);
+				return 1;
+			}
+			if (strncmp(comm, second, strlen(second)) == 0 &&
+			    (comm[strlen(second)] == 10 || comm[strlen(second)] == 0)) {
+				fclose(f);
+				return 0;
+			}
+			fclose(f);
+		}
+		parent = getparentprocess(c);
+		if (parent == c)
+			break;
+		c = parent;
+	}
+#else
+	(void)p;
+	(void)c;
+	(void)first;
+	(void)second;
+#endif
+	return 0;
 }
 
 Client *

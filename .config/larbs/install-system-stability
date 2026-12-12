@@ -63,6 +63,8 @@ PY
 systemctl enable --now cronie.service
 timeshift --check --scripted
 
+"$repo_dir/install-timeshift-pruning"
+
 hook_dir=/etc/pacman.d/hooks
 install -d -m 0755 "$hook_dir" /usr/local/libexec
 install -m 0755 "$repo_dir/timeshift-pacman-snapshot" \

@@ -1,0 +1,125 @@
+#!/bin/sh
+# Enable Vim input mode in the installed terminal coding agents.
+
+set -eu
+
+python3 - "$HOME/.codex/config.toml" \
+	"$HOME/.grok/config.toml" \
+	"$HOME/.cursor/cli-config.json" \
+	"${XDG_CONFIG_HOME:-$HOME/.config}/cursor/cli-config.json" <<'PY'
+import json
+import os
+import re
+import stat
+import sys
+import tempfile
+from pathlib import Path
+
+
+def atomic_write(path: Path, content: str, mode: int) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(content)
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def set_toml_bools(path: Path, section: str, values: dict[str, bool]) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
+    section_header = re.compile(rf"^\s*\[{re.escape(section)}\]\s*(?:#.*)?$")
+    section_index = next(
+        (i for i, line in enumerate(lines) if section_header.match(line.rstrip("\r\n"))),
+        None,
+    )
+    if section_index is None:
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += "\n"
+        if lines and lines[-1].strip():
+            lines.append("\n")
+        lines.append(f"[{section}]\n")
+        lines.extend(f"{key} = {str(value).lower()}\n" for key, value in values.items())
+    else:
+        section_end = next(
+            (i for i in range(section_index + 1, len(lines)) if re.match(r"^\s*\[", lines[i])),
+            len(lines),
+        )
+        missing = []
+        for key, value in values.items():
+            option_index = next(
+                (
+                    i for i in range(section_index + 1, section_end)
+                    if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])
+                ),
+                None,
+            )
+            if option_index is None:
+                missing.append(f"{key} = {str(value).lower()}\n")
+                continue
+            ending = "\r\n" if lines[option_index].endswith("\r\n") else "\n"
+            body = lines[option_index].rstrip("\r\n")
+            match = re.match(rf"^(\s*{re.escape(key)}\s*=\s*)([^#]*?)(\s+#.*)?$", body)
+            if match:
+                lines[option_index] = match.group(1) + str(value).lower() + (match.group(3) or "") + ending
+        lines[section_end:section_end] = missing
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
+    atomic_write(path, "".join(lines), mode)
+
+
+def set_toml_root_bools(path: Path, values: dict[str, bool]) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True) if path.exists() else []
+    root_end = next((i for i, line in enumerate(lines) if re.match(r"^\s*\[", line)), len(lines))
+    missing = []
+    for key, value in values.items():
+        option_index = next(
+            (i for i in range(root_end) if re.match(rf"^\s*{re.escape(key)}\s*=", lines[i])),
+            None,
+        )
+        if option_index is None:
+            missing.append(f"{key} = {str(value).lower()}\n")
+            continue
+        ending = "\r\n" if lines[option_index].endswith("\r\n") else "\n"
+        body = lines[option_index].rstrip("\r\n")
+        match = re.match(rf"^(\s*{re.escape(key)}\s*=\s*)([^#]*?)(\s+#.*)?$", body)
+        if match:
+            lines[option_index] = match.group(1) + str(value).lower() + (match.group(3) or "") + ending
+    if missing:
+        if root_end and lines[root_end - 1].strip():
+            missing.insert(0, "\n")
+        lines[root_end:root_end] = missing
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
+    atomic_write(path, "".join(lines), mode)
+
+
+set_toml_root_bools(Path(sys.argv[1]), {"check_for_update_on_startup": False})
+set_toml_bools(Path(sys.argv[1]), "tui", {"vim_mode_default": True})
+set_toml_bools(Path(sys.argv[2]), "ui", {"simple_mode": False, "vim_mode": True})
+set_toml_bools(Path(sys.argv[2]), "cli", {"auto_update": False})
+
+
+cursor_paths = list(dict.fromkeys(Path(arg) for arg in sys.argv[3:]))
+if not any(path.exists() for path in cursor_paths):
+    cursor_paths = [cursor_paths[-1]]
+
+for path in cursor_paths:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.exists():
+        document = json.loads(path.read_text(encoding="utf-8"))
+        mode = stat.S_IMODE(path.stat().st_mode)
+    else:
+        document = {"version": 1, "permissions": {"allow": [], "deny": []}}
+        mode = 0o600
+    document.setdefault("editor", {})["vimMode"] = True
+    atomic_write(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n", mode)
+
+print("Configured Vim input and manual-update mode for Codex, Grok Build, and Cursor-compatible agent CLIs.")
+PY

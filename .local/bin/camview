@@ -1,7 +1,32 @@
 #!/bin/sh
 
-# Insta360 Link 2C Linux viewer. The camera exposes 4K through standard UVC.
-dev=${1:-/dev/video0}
+# Low-latency viewer for an external 4K UVC camera.
+dev=${1:-}
+if [ -z "$dev" ]; then
+	# Prefer the known Link 2C name, then any UVC camera, then any video node.
+	for candidate in /dev/video*; do
+		[ -e "$candidate" ] || continue
+		if v4l2-ctl -d "$candidate" --all 2>/dev/null | grep -qi 'Insta360 Link 2C'; then
+			dev=$candidate
+			break
+		fi
+	done
+	if [ -z "$dev" ]; then
+		for candidate in /dev/video*; do
+			[ -e "$candidate" ] || continue
+			if v4l2-ctl -d "$candidate" --info 2>/dev/null | grep -qi 'Driver name.*uvcvideo'; then
+				dev=$candidate
+				break
+			fi
+		done
+	fi
+	if [ -z "$dev" ]; then
+		for candidate in /dev/video*; do
+			if [ -e "$candidate" ]; then dev=$candidate; break; fi
+		done
+	fi
+fi
+dev=${dev:-/dev/video0}
 
 [ -e "$dev" ] || {
 	notify-send 'Camera' "Camera device not found: $dev" 2>/dev/null || true
@@ -13,7 +38,7 @@ v4l2-ctl -d "$dev" --set-fmt-video=width=3840,height=2160,pixelformat=MJPG >/dev
 v4l2-ctl -d "$dev" --set-parm=30 >/dev/null 2>&1 || true
 
 exec mpv --no-osc --no-input-default-bindings --profile=low-latency \
-	--title='Insta360 Link 2C — 4K' \
+	--title='External Camera — 4K' \
 	--demuxer-lavf-format=video4linux2 \
 	--demuxer-lavf-o=video_size=3840x2160,framerate=30,input_format=mjpeg \
 	"$dev"

@@ -1,0 +1,36 @@
+#!/bin/sh
+
+set -eu
+
+if [ -z "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ] ||
+	[ -n "${SSH_CLIENT:-}${SSH_TTY:-}" ] || ! command -v ueberzugpp >/dev/null 2>&1; then
+	exec lf "$@"
+fi
+
+cache_dir=${XDG_CACHE_HOME:-"$HOME/.cache"}/lf
+mkdir -p "$cache_dir"
+fifo="$cache_dir/ueberzug-$$"
+if ! mkfifo -m 600 "$fifo"; then
+	exec lf "$@"
+fi
+
+export FIFO_UEBERZUG="$fifo"
+layer_pid=
+cleanup() {
+	exec 3>&- 2>/dev/null || true
+	if [ -n "$layer_pid" ]; then
+		kill "$layer_pid" 2>/dev/null || true
+		wait "$layer_pid" 2>/dev/null || true
+	fi
+	rm -f "$fifo"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+ueberzugpp layer --silent --output x11 <"$fifo" &
+layer_pid=$!
+export UEBERZUG_LAYER_PID=$layer_pid
+exec 3<>"$fifo"
+lf "$@" 3>&-

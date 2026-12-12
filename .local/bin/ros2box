@@ -1,0 +1,15 @@
+#!/bin/sh
+
+set -eu
+
+container=sentinel-ros2-jazzy
+
+if [ "${1:-}" = stop ]; then
+	exec podman stop "$container"
+fi
+
+if [ "$#" -eq 0 ]; then
+	exec distrobox enter --name "$container"
+fi
+
+exec distrobox enter --name "$container" -- "$@"

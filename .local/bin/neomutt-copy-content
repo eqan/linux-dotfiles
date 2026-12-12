@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""Copy readable NeoMutt pipe input to the desktop clipboard."""
+
+from email import policy
+from email.header import decode_header, make_header
+from email.parser import BytesHeaderParser, BytesParser
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+class HtmlText(HTMLParser):
+	BLOCKS = {"address", "article", "blockquote", "br", "dd", "div", "dl", "dt", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "ol", "p", "section", "table", "td", "th", "tr", "ul"}
+	VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+	HIDDEN = {"head", "script", "style", "noscript"}
+	QUOTE_CLASSES = {"gmail_quote", "yahoo_quoted", "moz-cite-prefix", "divrplyfwdmsg"}
+
+	def __init__(self):
+		super().__init__(convert_charrefs=True)
+		self.parts = []
+		self.hidden = 0
+		self.quoted = 0
+		self.open_tags = []
+
+	def handle_starttag(self, tag, attrs):
+		tag = tag.lower()
+		classes = set(dict(attrs).get("class", "").lower().split())
+		is_hidden = tag in self.HIDDEN
+		is_quote = tag == "blockquote" or bool(classes & self.QUOTE_CLASSES)
+		if tag not in self.VOID:
+			self.open_tags.append((tag, is_hidden, is_quote))
+		if is_quote:
+			if not self.hidden and not self.quoted:
+				self.parts.append("\n")
+			self.quoted += 1
+		elif is_hidden:
+			self.hidden += 1
+		elif not self.hidden and not self.quoted and tag in self.BLOCKS:
+			self.parts.append("\n")
+
+	def handle_endtag(self, tag):
+		tag = tag.lower()
+		for index in range(len(self.open_tags) - 1, -1, -1):
+			if self.open_tags[index][0] == tag:
+				for _, is_hidden, is_quote in reversed(self.open_tags[index:]):
+					if is_hidden:
+						self.hidden = max(0, self.hidden - 1)
+					if is_quote:
+						self.quoted = max(0, self.quoted - 1)
+				del self.open_tags[index:]
+				break
+		if not self.hidden and not self.quoted and tag in self.BLOCKS:
+			self.parts.append("\n")
+
+	def handle_data(self, data):
+		if not self.hidden and not self.quoted:
+			self.parts.append(data)
+
+
+def readable_text(raw):
+	message = BytesParser(policy=policy.default).parsebytes(raw)
+	plain = []
+	html = []
+	for part in message.walk():
+		if part.is_multipart() or part.get_content_disposition() == "attachment":
+			continue
+		if part.get_content_maintype() != "text":
+			continue
+		try:
+			content = part.get_content()
+		except (LookupError, UnicodeError):
+			continue
+		if part.get_content_subtype() == "plain":
+			plain.append(content)
+		elif part.get_content_subtype() == "html":
+			parser = HtmlText()
+			parser.feed(content)
+			parser.close()
+			html.append("".join(parser.parts))
+	if plain:
+		text = "\n\n".join(plain)
+	elif html:
+		text = html[-1]
+	else:
+		text = raw.decode("utf-8", "replace")
+		if re.search(r"<(?:html|body|div|table|p|a)\b", text, re.I):
+			parser = HtmlText()
+			parser.feed(text)
+			parser.close()
+			text = "".join(parser.parts)
+	text = text.replace("\r\n", "\n").replace("\r", "\n")
+	return re.sub(r"[ \t]+\n", "\n", text).strip()
+
+
+QUOTE_LINE = re.compile(r"^\s*>+")
+REPLY_ATTRIBUTION = re.compile(r"^\s*(?:On\b.*\bwrote:|Le\b.*\ba écrit\s*:|Am\b.*\bschrieb:|El\b.*\bescribió:)\s*$", re.I)
+ORIGINAL_MESSAGE = re.compile(r"^\s*(?:-{2,}\s*(?:Original Message|Forwarded Message)\s*-{2,}|Begin forwarded message:)\s*$", re.I)
+
+
+def authored_text(text):
+	lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+	kept = []
+	for index, line in enumerate(lines):
+		if ORIGINAL_MESSAGE.match(line):
+			break
+		if QUOTE_LINE.match(line):
+			continue
+		if REPLY_ATTRIBUTION.match(line):
+			next_content = next((candidate for candidate in lines[index + 1:] if candidate.strip()), "")
+			if not next_content or QUOTE_LINE.match(next_content):
+				continue
+		kept.append(line)
+	text = "\n".join(kept)
+	text = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", text)
+	return text.strip()
+
+
+def copy_text(text):
+	for command in (["wl-copy"], ["xclip", "-selection", "clipboard", "-in"], ["xsel", "--clipboard", "--input"]):
+		if not shutil.which(command[0]):
+			continue
+		try:
+			result = subprocess.run(command, input=text, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False)
+			if result.returncode == 0:
+				return True
+		except (OSError, subprocess.TimeoutExpired):
+			continue
+	return False
+
+
+def header_text(value):
+	try:
+		return str(make_header(decode_header(value or ""))).strip()
+	except (LookupError, UnicodeError, ValueError):
+		return (value or "").strip()
+
+
+MESSAGE_ID_PATTERN = re.compile(r"<[^<>\s]+>")
+HEADER_LIMIT = 256 * 1024
+IGNORED_FOLDERS = {"Trash", "Spam", "Junk"}
+
+
+def message_ids(value):
+	return MESSAGE_ID_PATTERN.findall(str(value or ""))
+
+
+def parse_headers(raw):
+	separator = raw.find(b"\r\n\r\n")
+	if separator < 0:
+		separator = raw.find(b"\n\n")
+	if separator < 0:
+		return BytesHeaderParser(policy=policy.default).parsebytes(raw[:HEADER_LIMIT])
+	return BytesHeaderParser(policy=policy.default).parsebytes(raw[:separator + 4])
+
+
+def read_maildir_headers(path):
+	try:
+		with path.open("rb") as message_file:
+			raw = message_file.read(HEADER_LIMIT)
+	except OSError:
+		return None
+	return parse_headers(raw)
+
+
+def maildir_paths(root):
+	if not root.is_dir():
+		raise RuntimeError(f"Maildir root is unavailable: {root}")
+	for folder_name in ("cur", "new"):
+		for folder in root.rglob(folder_name):
+			if not folder.is_dir():
+				continue
+			relative = folder.relative_to(root)
+			if any(part in IGNORED_FOLDERS for part in relative.parts[:-1]):
+				continue
+			try:
+				for path in folder.iterdir():
+					if path.is_file():
+						yield path
+			except OSError:
+				continue
+
+
+def mail_record(raw, headers=None, path=None):
+	if headers is None:
+		headers = parse_headers(raw)
+	message_id = str(headers.get("Message-ID", "")).strip()
+	if not message_id:
+		return None
+	references = set(message_ids(headers.get("References", "")))
+	references.update(message_ids(headers.get("In-Reply-To", "")))
+	return {"id": message_id, "references": references, "raw": raw, "headers": headers, "path": path}
+
+
+def record_preference(record):
+	if record["path"] is None:
+		return 100
+	path = str(record["path"])
+	if "Sent Mail" in path or "/Sent/" in path:
+		return 20
+	if "/INBOX/" in path:
+		return 15
+	if "All Mail" in path:
+		return 10
+	return 0
+
+
+def record_entry(record):
+	raw = record["raw"]
+	if raw is None:
+		try:
+			raw = record["path"].read_bytes()
+		except OSError as error:
+			raise RuntimeError("A related message became unavailable; clipboard was left unchanged.") from error
+	message = BytesParser(policy=policy.default).parsebytes(raw)
+	return {
+		"from": header_text(message.get("From", "Unknown sender")),
+		"subject": header_text(message.get("Subject", "")),
+		"date": header_text(message.get("Date", "")),
+		"body": authored_text(readable_text(raw)),
+	}
+
+
+def date_sort_key(entry):
+	try:
+		date = parsedate_to_datetime(entry["date"])
+		if date is not None:
+			return date.timestamp()
+	except (TypeError, ValueError, OverflowError):
+		pass
+	return 0
+
+
+def thread_text(raw, mail_root):
+	anchor = mail_record(raw)
+	if not anchor:
+		raise RuntimeError("The current email has no Message-ID; clipboard was left unchanged.")
+
+	records = {anchor["id"]: anchor}
+	for path in maildir_paths(mail_root):
+		headers = read_maildir_headers(path)
+		if headers is None:
+			continue
+		message_id = str(headers.get("Message-ID", "")).strip()
+		if not message_id:
+			continue
+		record = mail_record(None, headers=headers, path=path)
+		if record and (message_id not in records or record_preference(record) > record_preference(records[message_id])):
+			records[message_id] = record
+
+	graph = {message_id: set() for message_id in records}
+	for message_id, record in records.items():
+		for reference in record["references"]:
+			if reference in graph:
+				graph[message_id].add(reference)
+				graph[reference].add(message_id)
+
+	thread_ids = {anchor["id"]}
+	pending = [anchor["id"]]
+	while pending:
+		current = pending.pop()
+		for neighbor in graph[current] - thread_ids:
+			thread_ids.add(neighbor)
+			pending.append(neighbor)
+	if len(thread_ids) < 2:
+		raise RuntimeError("No related messages found in the local Maildir; clipboard was left unchanged.")
+
+	entries = [record_entry(records[message_id]) for message_id in thread_ids]
+	entries.sort(key=date_sort_key)
+	blocks = []
+	for entry in entries:
+		metadata = [f"From: {entry['from']}"]
+		if entry["date"]:
+			metadata.append(f"Date: {entry['date']}")
+		if entry["subject"]:
+			metadata.append(f"Subject: {entry['subject']}")
+		blocks.append("\n".join(metadata) + "\n\n" + entry["body"])
+	return "\n\n".join(blocks), len(entries)
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--thread", action="store_true", help="copy the selected message's local thread")
+mode.add_argument("--text", action="store_true", help="copy plain text from stdin without removing quoted lines")
+parser.add_argument("--mail-root", type=Path, default=os.environ.get("NEOMUTT_MAIL_ROOT"), help="account Maildir root")
+args = parser.parse_args()
+raw = sys.stdin.buffer.read()
+if args.text:
+	text = raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n").strip()
+elif args.thread:
+	if args.mail_root is None:
+		print("No Maildir root configured; clipboard was left unchanged.", file=sys.stderr)
+		sys.exit(1)
+	try:
+		text, count = thread_text(raw, args.mail_root.expanduser())
+	except RuntimeError as error:
+		print(error, file=sys.stderr)
+		sys.exit(1)
+else:
+	text = authored_text(readable_text(raw))
+if not text:
+	print("No readable email content found.", file=sys.stderr)
+	sys.exit(1)
+if not copy_text(text):
+	print("Clipboard unavailable: install xclip, xsel, or wl-clipboard.", file=sys.stderr)
+	sys.exit(1)
+if args.thread:
+	print(f"Copied {count} messages ({len(text)} characters) to the clipboard.", file=sys.stderr)
+else:
+	print(f"Copied {len(text)} characters to the clipboard.", file=sys.stderr)

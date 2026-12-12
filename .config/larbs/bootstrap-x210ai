@@ -1,28 +1,45 @@
 #!/bin/sh
-# Bootstrap the user-facing LARBS desktop additions for the X210Ai.
-# Run as user e after the base LARBS dotfiles have been installed.
+# Install the complete user-facing X210Ai desktop from this repository.
+# Called by bootstrap.sh; safe to rerun as the regular desktop user.
 
 set -eu
 
-sudo timedatectl set-timezone Europe/Paris
-
+[ "$(id -u)" -ne 0 ] || {
+	echo 'Run this script as the desktop user, not as root.' >&2
+	exit 1
+}
 command -v yay >/dev/null 2>&1 || {
-	echo 'yay is required to install the Zen AUR package.' >&2
+	echo 'yay is required; run the repository bootstrap.sh first.' >&2
 	exit 1
 }
 
-yay -S --needed \
-	zen-browser-bin \
-	xdg-desktop-portal-termfilechooser-hunkyburrito-git
+sudo timedatectl set-timezone Europe/Paris
 
-sudo pacman -S --needed \
-	bluez bluez-utils power-profiles-daemon gammastep ly os-prober curl networkmanager \
-	linux-lts pacman-contrib timeshift \
-	mpv ffmpeg v4l-utils \
+# Install the full graphical stack and every runtime/build dependency used by
+# the repository's dwm, dmenu, st, dwmblocks, clipboard, and desktop helpers.
+sudo pacman -S --needed --noconfirm \
+	base-devel curl kbd fzf highlight file python-gobject \
+	bluez bluez-utils power-profiles-daemon gammastep ly os-prober networkmanager \
+	linux-lts pacman-contrib timeshift cronie grub efibootmgr \
+	xorg-server xorg-xinit xorg-xrandr xorg-xsetroot xorg-xrdb xorg-xprop \
+	xorg-xset xorg-xmodmap xorg-setxkbmap xorg-xinput xf86-input-synaptics \
+	libx11 libxft libxinerama libxfixes libxrender libxext libxrandr libxcb \
+	xcb-util xcb-util-renderutil xcb-util-wm \
+	freetype2 fontconfig harfbuzz pkgconf gtk3 sqlite \
+	dunst unclutter xwallpaper xcape xclip xdotool \
+	maim nsxiv slop tesseract tesseract-data-eng arandr bc psmisc \
+	htop screenkey slock pulsemixer shellcheck \
+	mpv ffmpeg ffmpegthumbnailer chafa bat poppler ueberzugpp v4l-utils \
+	intel-media-driver libva-utils libjpeg-turbo \
 	pipewire pipewire-pulse pipewire-audio wireplumber libnotify \
 	xdg-desktop-portal xdg-desktop-portal-gtk xdg-utils lf \
-	xclip maim nsxiv \
-	terminus-font adwaita-fonts noto-fonts ttf-roboto ttf-roboto-mono otf-font-awesome
+	terminus-font adwaita-fonts noto-fonts ttf-roboto ttf-roboto-mono otf-font-awesome \
+	zsh zsh-autosuggestions zsh-completions \
+	rust-analyzer tectonic groff lowdown chromium nodejs npm zathura zathura-pdf-mupdf \
+	gnupg isync lynx msmtp neomutt pass urlview translate-shell ghostscript \
+	oxipng pngquant jpegoptim qpdf \
+	mpd mpc ncmpcpp newsboat socat transmission-cli \
+	ntfs-3g udisks2 cryptsetup podman distrobox
 
 # Install the pinned upstream Ly release that implements this theme's corner
 # layout, preferring the checksum-pinned release binary and building from source
@@ -31,83 +48,109 @@ sudo pacman -S --needed \
 "$HOME/.config/larbs/build-ly-upstream"
 sudo "$HOME/.config/larbs/install-ly-upstream"
 
-# Replace any upstream Glues package with the personal trimmed build.
-"$HOME/.config/larbs/install-glues-minimal"
+# Desktop applications with no suitable official repository packages.
+yay -S --needed \
+	abook anydesk-bin cursor-bin mutt-wizard simple-mtpfs stig zen-browser-bin \
+	xdg-desktop-portal-termfilechooser-hunkyburrito-git
 
-# Remove tools and themes superseded by the custom clipboard and LY setup.
-for package in copyq clipnotify gtk-theme-arc-gruvbox-git; do
+# Build the pinned NeoMutt release with the native live recipient popup.
+"$HOME/.config/larbs/install-neomutt-live"
+
+# These remain available for explicit use but never start automatically.
+sudo systemctl disable --now anydesk.service 2>/dev/null || true
+sudo systemctl disable --now mpd.service 2>/dev/null || true
+systemctl --user disable --now mpd.service 2>/dev/null || true
+
+# Install the pinned Docxy binary used by LF's DOCX previewer.
+"$HOME/.config/larbs/install-docxy"
+nvim --headless '+PlugInstall --sync' +qa
+"$HOME/.config/larbs/install-glues-minimal"
+"$HOME/.config/larbs/install-zen-mods" --enable
+
+# Remove programs and themes that this setup replaced.
+for package in copyq clipnotify gtk-theme-arc-gruvbox-git lightdm-gtk-greeter lightdm; do
 	if pacman -Qq "$package" >/dev/null 2>&1; then
 		sudo pacman -Rns --noconfirm "$package"
-	fi
-done
-sudo pacman -S --needed --noconfirm xdg-utils
-
-# LY is the configured login manager; remove the previously installed GTK DM.
-for dm_package in lightdm-gtk-greeter lightdm; do
-	if pacman -Qq "$dm_package" >/dev/null 2>&1; then
-		sudo pacman -Rns --noconfirm "$dm_package"
 	fi
 done
 sudo systemctl disable lightdm.service 2>/dev/null || true
 sudo systemctl enable ly@tty1.service
 
-# Add a maintained kernel fallback, pre-transaction snapshots, and package cache
-# retention before regular package updates are run.
+# Install the LTS fallback, pre-transaction snapshots, and package cache
+# retention. This X210Ai safety layer requires an ext4 root filesystem.
 sudo "$HOME/.config/larbs/install-system-stability"
 
 sudo systemctl enable --now bluetooth.service
 sudo systemctl enable --now power-profiles-daemon.service
 sudo systemctl enable --now NetworkManager.service
-chmod 755 "$HOME/.config/x210ai/x210ai-power"
+sudo install -Dm644 "$HOME/.config/larbs/30-wifi-powersave.conf" \
+	/etc/NetworkManager/conf.d/30-wifi-powersave.conf
+sudo nmcli general reload
 "$HOME/.config/larbs/install-power-actions"
 "$HOME/.config/larbs/install-timezone-detection"
 
-# Route directory-open requests to lf in the floating st terminal.
+# The termfilechooser portal opens LF inside the floating st file chooser.
+# Regular directory requests use the same LF handler.
 if command -v xdg-mime >/dev/null 2>&1; then
 	xdg-mime default file.desktop inode/directory
+	if [ -f /usr/share/applications/mpv.desktop ]; then
+		awk -F= '/^MimeType=/{n=split($2,types,";"); for (i=1; i<=n; i++) if (types[i] ~ /^video\//) print types[i]}' \
+			/usr/share/applications/mpv.desktop |
+			while IFS= read -r mime; do
+				xdg-mime default mpv.desktop "$mime"
+			done
+	fi
 fi
 
-# Keep lf ordered by newest modification time, with the timestamp visible.
+# LF sorts newest modified files first and shows modification times.
 lf_config="$HOME/.config/lf/lfrc"
 mkdir -p "$(dirname "$lf_config")"
 touch "$lf_config"
 sed -i -E '/^[[:space:]]*set[[:space:]]+(sortby|reverse|info)([[:space:]]|$)/d' "$lf_config"
-cat >> "$lf_config" <<'EOF'
+sed -i -E '/^[[:space:]]*map[[:space:]]+[DMCR][[:space:]]/d' "$lf_config"
+cat >> "$lf_config" <<'LFRCEOF'
 
 # Sort newest modified files first and show their timestamps.
 set sortby time
 set reverse true
 set info time
-EOF
 
-# Apply Zen's tracked acceleration and memory defaults to existing profiles.
-if command -v zen-tune >/dev/null 2>&1; then
-	zen-tune
-fi
+# Familiar uppercase file actions. M cuts; press p in the destination to move.
+map D delete
+map M cut
+map C copy
+map R rename
+LFRCEOF
 
+chmod 755 "$HOME/.config/x210ai/x210ai-power"
 systemctl --user daemon-reload
 systemctl --user enable --now pipewire.socket pipewire-pulse.socket wireplumber.service
-if [ -n "${DISPLAY:-}" ]; then
-	"$HOME/.local/bin/nightlight" restore
-fi
 systemctl --user enable --now bluetooth-autoconnect.service
 systemctl --user enable --now x210ai-power.service
 
+"$HOME/.local/bin/zen-tune"
+
+# Keep the searchable shortcut catalog in sync with the compiled dwm config.
+shortcut_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"
+install -Dm644 "$HOME/.config/larbs/dwm-shortcuts" "$shortcut_file"
+
 for helper in \
-	btmenu btstatus camview zen-browser-optimized bluetooth-autoconnect shutdown brightness-step clipboard-copy clipboard-restore \
-	clipboard-images clipboard-menu shortcuts-menu shortcuts-edit \
-	statusbar/sb-camera statusbar/sb-clipboard statusbar/sb-bluetooth \
-	statusbar/sb-volume statusbar/sb-internet statusbar/sb-cpu \
-	statusbar/sb-memory statusbar/sb-battery statusbar/sb-brightness statusbar/sb-nightlight statusbar/sb-clock \
-	nightlight \
-	arch-update; do
+	anydesk-start anydesk-stop arch-update compiler markdown-mermaid neomutt-address-query mail-address-index neomutt-sendmail neomutt-editor dmenusnippet cursor bluetooth-autoconnect btmenu btstatus brightness-step \
+	camview camview-box clipboard-copy clipboard-images \
+	displayselect dmenurecord dmenuunicode lfub mounter nightlight \
+	pauseallmpv remapd remaps ros2box setbg shortcuts-edit shortcuts-menu \
+	shutdown sysact td-toggle topdf torwrap unmounter zen-browser-optimized zen-tune \
+	statusbar/sb-battery statusbar/sb-bluetooth statusbar/sb-brightness \
+	statusbar/sb-camera statusbar/sb-clipboard statusbar/sb-clock \
+	statusbar/sb-cpu statusbar/sb-internet statusbar/sb-memory \
+	statusbar/sb-nightlight statusbar/sb-volume; do
 	[ -x "$HOME/.local/bin/$helper" ] || {
 		echo "Missing executable helper: $HOME/.local/bin/$helper" >&2
 		exit 1
 	}
 done
 
-# Remove obsolete clipboard/theme settings left by the old setup.
+# Remove stale settings from tools no longer used by this desktop.
 for old_file in \
 	"$HOME/.config/copyq/copyq.conf" \
 	"$HOME/.config/copyq/copyq.pub" \
@@ -123,16 +166,21 @@ done
 rmdir "$HOME/.config/copyq/themes" "$HOME/.config/copyq" \
 	"$HOME/.config/gtk-2.0" "$HOME/.config/gtk-4.0" 2>/dev/null || true
 
+# Compile only after X11, GTK3, SQLite, HarfBuzz, and the XCB libraries exist.
 "$HOME/.config/larbs/build-suckless"
 "$HOME/.config/larbs/build-clipboard"
 
-# Refresh the status bar without restarting dwm. New dwm keybindings take
-# effect after restarting dwm or logging in again.
+# Keep MPD installed for explicit music controls, but leave it stopped at boot.
+systemctl --user disable --now mpd.service 2>/dev/null || true
+
 if [ -n "${DISPLAY:-}" ] && [ -x "$HOME/.local/bin/dwmblocks" ]; then
 	pkill -x dwmblocks 2>/dev/null || true
 	PATH="$HOME/.local/bin/statusbar:$HOME/.local/bin:$PATH" \
 		setsid -f "$HOME/.local/bin/dwmblocks"
 fi
 
-echo 'LARBS desktop bootstrap complete.'
-echo 'Restart dwm or log in again to activate new dwm shortcuts.'
+"$HOME/.config/larbs/configure-ai-vim"
+
+echo 'X210Ai desktop bootstrap complete.'
+echo 'Log out and back in (or restart dwm) to activate the full session and shortcuts.'
+echo 'Run preflight after configuring boot: ~/.config/larbs/preflight-x210ai'

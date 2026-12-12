@@ -1,2 +1,9 @@
 #!/bin/sh
-exec "$TERMINAL" -e nvim "${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"
+config_file="${XDG_CONFIG_HOME:-$HOME/.config}/larbs/dwm-shortcuts"
+data_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"
+if [ -r "$config_file" ]; then
+	file=$config_file
+else
+	file=$data_file
+fi
+exec "$TERMINAL" -e nvim "$file"

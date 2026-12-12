@@ -1,41 +1,68 @@
 #!/bin/sh
 
-# This script does the following:
-#	Run by itself, set the wallpaper (at X start).
-#	If given a file, set that as the new wallpaper.
-#	If given a directory, choose random file in it.
-#	If wal is installed, also generates a colorscheme.
+set -u
 
-# Location of link to wallpaper link.
 bgloc="${XDG_DATA_HOME:-$HOME/.local/share}/bg"
-
-# Configuration files of applications that have their themes changed by pywal.
+data_home=${XDG_DATA_HOME:-$HOME/.local/share}
 dunstconf="${XDG_CONFIG_HOME:-$HOME/.config}/dunst/dunstrc"
 zathuraconf="${XDG_CONFIG_HOME:-$HOME/.config}/zathura/zathurarc"
+silent=0
 
-# Give -s as parameter to make notifications silent.
-while getopts "s" o; do case "${o}" in
-	s) silent='1' ;;
-esac done
-
+while getopts "s" option; do
+	case "$option" in
+		s) silent=1 ;;
+	esac
+done
 shift $((OPTIND - 1))
 
-trueloc="$(readlink -f "$1")" &&
-case "$(file --mime-type -b "$trueloc")" in
-	image/* ) ln -sf "$trueloc" "$bgloc" && [ -z "$silent" ] && notify-send -i "$bgloc" "Changing wallpaper..." ;;
-	inode/directory ) ln -sf "$(find "$trueloc" -iregex '.*.\(jpg\|jpeg\|png\|gif\)' -type f | shuf -n 1)" "$bgloc" && [ -z "$silent" ] && notify-send -i "$bgloc" "Random Wallpaper chosen." ;;
-	*) [ -z "$silent" ] && notify-send "🖼️ Error" "Not a valid image or directory." ; exit 1;;
+if [ "$#" -gt 0 ]; then
+	target=$1
+elif [ -f "$bgloc" ]; then
+	target=$bgloc
+elif [ -f "$data_home/thiemeyer_road_to_samarkand.jpg" ]; then
+	target="$data_home/thiemeyer_road_to_samarkand.jpg"
+else
+	# The personal wallpaper is intentionally not distributed with the repo.
+	xsetroot -solid '#1d2021'
+	exit 0
+fi
+
+target=$(readlink -f -- "$target") || exit 1
+if [ -d "$target" ]; then
+	target=$(find "$target" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -print |
+		shuf -n 1)
+	[ -n "$target" ] || {
+		[ "$silent" -eq 1 ] || notify-send 'Wallpaper' 'No supported images found in that directory.'
+		exit 1
+	}
+fi
+
+case "$(file --mime-type -b -- "$target")" in
+	image/*) ;;
+	*)
+		[ "$silent" -eq 1 ] || notify-send 'Wallpaper' 'Choose an image file or directory.'
+		exit 1
+		;;
 esac
 
-# If pywal is installed, use it.
-if command -v wal >/dev/null 2>&1 ; then
-	wal -n -i "$(readlink -f $bgloc)" -o "${XDG_CONFIG_HOME:-$HOME/.config}/wal/postrun" >/dev/null 2>&1
-# If pywal is removed, return config files to normal.
+mkdir -p "$(dirname "$bgloc")"
+ln -sfn -- "$target" "$bgloc"
+if [ "$silent" -eq 0 ]; then
+	notify-send -i "$bgloc" 'Changing wallpaper...'
+fi
+
+if command -v wal >/dev/null 2>&1; then
+	wal -n -i "$bgloc" -o "${XDG_CONFIG_HOME:-$HOME/.config}/wal/postrun" >/dev/null 2>&1 || true
 else
-	[ -f "$dunstconf.bak" ] && unlink "$dunstconf" && mv "$dunstconf.bak" "$dunstconf"
-	[ -f "$zathuraconf.bak" ] && unlink "$zathuraconf" && mv "$zathuraconf.bak" "$zathuraconf"
+	for config in "$dunstconf" "$zathuraconf"; do
+		if [ -f "$config.bak" ]; then
+			[ ! -e "$config" ] || unlink "$config"
+			mv "$config.bak" "$config"
+		fi
+	done
 fi
 
 xwallpaper --zoom "$bgloc"
-# If running, dwm hit the key to refresh the color scheme.
-pidof dwm >/dev/null && xdotool key super+F5
+if pidof dwm >/dev/null 2>&1; then
+	xdotool key super+F5
+fi

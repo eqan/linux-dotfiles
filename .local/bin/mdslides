@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+renderer="$HOME/.local/share/mdslides/render.py"
+if [ ! -f "$renderer" ]; then
+    printf '%s\n' "mdslides: standalone renderer is missing at $renderer" >&2
+    printf '%s\n' "Rerun the linux-dotfiles bootstrap to install it." >&2
+    exit 1
+fi
+
+python_bin=$(command -v python3 || command -v python || true)
+if [ -z "$python_bin" ]; then
+    printf '%s\n' "mdslides: Python 3 is required." >&2
+    exit 1
+fi
+exec "$python_bin" "$renderer" "$@"

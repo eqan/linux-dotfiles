@@ -1,0 +1,17 @@
+#!/bin/sh
+
+set -eu
+
+snippets="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/snippets"
+[ -r "$snippets" ] || {
+	echo "No snippet file found at $snippets" >&2
+	exit 1
+}
+
+choice=$(awk -F '\t' 'NF >= 2 && $1 !~ /^#/ { print $1 " :: " $2 }' "$snippets" |
+	dmenu -i -p 'Snippet') || exit 0
+[ -n "$choice" ] || exit 0
+label=${choice%% :: *}
+text=$(awk -F '\t' -v label="$label" '$1 == label { print substr($0, index($0, "\t") + 1); exit }' "$snippets")
+[ -n "$text" ] || exit 0
+xdotool type --clearmodifiers --delay 0 -- "$text"

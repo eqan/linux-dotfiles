@@ -1,0 +1,86 @@
+#!/bin/sh
+# Build NeoMutt with the repository's native live address suggestion popup.
+
+set -eu
+
+version=20260616
+commit=dd0ba096dad31186da75a233d640448ea3d1c653
+patch_file="$HOME/.config/larbs/neomutt-live-completion.patch"
+target="$HOME/.local/bin/neomutt"
+state_dir="${XDG_DATA_HOME:-$HOME/.local/share}/neomutt-live"
+marker="$state_dir/build-id"
+
+[ "$(id -u)" -ne 0 ] || {
+	echo 'Run this script as the desktop user, not as root.' >&2
+	exit 1
+}
+[ -r "$patch_file" ] || {
+	echo "Missing NeoMutt patch: $patch_file" >&2
+	exit 1
+}
+
+for tool in git make sha256sum; do
+	command -v "$tool" >/dev/null 2>&1 || {
+		echo "$tool is required to build NeoMutt." >&2
+		exit 1
+	}
+done
+
+patch_hash=$(sha256sum "$patch_file" | cut -d ' ' -f 1)
+build_id="$version:$commit:$patch_hash"
+if [ -x "$target" ] && [ -r "$marker" ] && [ "$(cat "$marker")" = "$build_id" ]; then
+	echo "NeoMutt live suggestions are already installed."
+	exit 0
+fi
+
+jobs=${NEOMUTT_BUILD_JOBS:-2}
+case $jobs in
+	''|*[!0-9]*) echo 'NEOMUTT_BUILD_JOBS must be a positive integer.' >&2; exit 1 ;;
+esac
+[ "$jobs" -gt 0 ] || { echo 'NEOMUTT_BUILD_JOBS must be greater than zero.' >&2; exit 1; }
+
+build_dir=$(mktemp -d "${TMPDIR:-/tmp}/neomutt-live.XXXXXX")
+tmp_binary="$target.tmp.$$"
+tmp_marker="$marker.tmp.$$"
+cleanup()
+{
+	rm -f "$tmp_binary" "$tmp_marker"
+	rm -rf "$build_dir"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$version" --single-branch \
+	https://github.com/neomutt/neomutt.git "$build_dir/src"
+actual_commit=$(git -C "$build_dir/src" rev-parse HEAD)
+[ "$actual_commit" = "$commit" ] || {
+	echo "NeoMutt $version resolved to unexpected commit $actual_commit." >&2
+	exit 1
+}
+
+git -C "$build_dir/src" apply --check "$patch_file"
+git -C "$build_dir/src" apply "$patch_file"
+cd "$build_dir/src"
+
+# The bundled configure bootstrap can mistake compiler warnings for its shell
+# command on clean systems; build its bundled Tcl-compatible helper directly.
+cc -o jimsh0 autosetup/jimsh0.c
+
+./configure \
+	--prefix=/usr/local \
+	--sysconfdir=/etc \
+	--libexecdir=/usr/lib/neomutt \
+	--gpgme --sqlite --autocrypt --lua --notmuch --gss --gnutls --sasl \
+	--idn2 --lmdb --gdbm --lz4 --zlib --zstd
+make -j"$jobs"
+[ -x neomutt ] || { echo 'NeoMutt build did not produce its executable.' >&2; exit 1; }
+
+install -d "${target%/*}" "$state_dir"
+install -m755 neomutt "$tmp_binary"
+mv -f "$tmp_binary" "$target"
+printf '%s\n' "$build_id" > "$tmp_marker"
+chmod 644 "$tmp_marker"
+mv -f "$tmp_marker" "$marker"
+
+echo "Installed NeoMutt $version with live 5-contact suggestions at $target."
+echo 'Close and reopen NeoMutt to use it.'

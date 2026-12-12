@@ -55,16 +55,23 @@ static const Rule rules[] = {
 	 *	WM_CLASS(STRING) = instance, class
 	 *	WM_NAME(STRING) = title
 	*/
-	/* class    instance      title       	 tags mask    isfloating   isterminal  noswallow  monitor */
+	/* class    instance      title       	 tags mask    isfloating   isterminal  noswallow  monitor  sticky  LF-parent  LF-allow */
 	{ "Gimp",     NULL,       NULL,          1 << 8,      0,           0,          0,         -1 },
+	/* Keep Zathura separate from coding terminals, but allow LF to swallow it. */
+	{ "org.pwmt.zathura", NULL, NULL,        0,           0,           0,          1,         -1,        0,        0,             1 },
+	{ "zen",       NULL,       NULL,          0,           0,           0,          1,         -1 },
 	/* Keep the clipboard picker visible across every workspace. */
 	{ "Clipboard-menu", NULL, NULL,          TAGMASK,     1,           0,          0,         -1,        1 },
+	/* Sticky floating webcam preview for screencasting. */
+	{ NULL, NULL, "Camera Box", 0,          1,           0,          1,         -1,        1 },
 	{ TERMCLASS,  NULL,       NULL,       	 0,           0,           1,          0,         -1 },
 	{ NULL,       NULL,       "Event Tester", 0,          0,           0,          1,         -1 },
 	{ TERMCLASS,  "floatterm", NULL,       	 0,           1,           1,          0,         -1 },
 	{ TERMCLASS,  "bg",        NULL,       	 1 << 7,      0,           1,          0,         -1 },
 	{ TERMCLASS,  "spterm",    NULL,       	 SPTAG(0),    1,           1,          0,         -1 },
 	{ TERMCLASS,  "spcalc",    NULL,       	 SPTAG(1),    1,           1,          0,         -1 },
+	/* Mark the dedicated LF terminal so its file viewers can swallow it. */
+	{ TERMCLASS,  "lfterm",    NULL,       	 0,           0,           1,          0,         -1,        0,        1,             0 },
 };
 
 /* layout(s) */
@@ -180,9 +187,9 @@ static const Key keys[] = {
 	{ MODKEY|ShiftMask,		XK_w,          spawn,                  {.v = (const char*[]){ TERMINAL, "-e", "nmtui", NULL } } },
 	{ MODKEY,			XK_e,          spawn,                  SHCMD(TERMINAL " -e neomutt ; pkill -RTMIN+12 dwmblocks") },
 	{ MODKEY|ShiftMask,		XK_e,          spawn,                  {.v = (const char*[]){ TERMINAL, "-e", "abook", NULL } } },
-	{ MODKEY,			XK_r,          spawn,                  {.v = (const char*[]){ TERMINAL, "-e", "lfub", NULL } } },
+	{ MODKEY,			XK_r,          spawn,                  {.v = (const char*[]){ TERMINAL, "-n", "lfterm", "-e", "lfub", NULL } } },
 	{ MODKEY|ShiftMask,		XK_r,          spawn,                  {.v = (const char*[]){ TERMINAL, "-e", "htop", NULL } } },
-	{ MODKEY,			XK_t,          setlayout,              {.v = &layouts[0]} }, /* tile */
+	{ MODKEY,			XK_t,          tilelayout,             {.v = &layouts[0]} }, /* tile and clear ordinary floating windows */
 	{ MODKEY|ShiftMask,		XK_t,          setlayout,              {.v = &layouts[1]} }, /* bstack */
 	{ MODKEY,			XK_y,          setlayout,              {.v = &layouts[2]} }, /* spiral */
 	{ MODKEY|ShiftMask,		XK_y,          setlayout,              {.v = &layouts[3]} }, /* dwindle */
@@ -211,7 +218,7 @@ static const Key keys[] = {
 	{ MODKEY|ShiftMask,		XK_d,          spawn,                  {.v = (const char*[]){ "passmenu", NULL } } },
 	{ MODKEY,			XK_f,          togglefullscr,          {0} },
 	{ MODKEY|ShiftMask,		XK_f,          setlayout,              {.v = &layouts[8]} },
-	{ MODKEY,			XK_g,          shiftview,              { .i = -1 } },
+	{ MODKEY,			XK_g,          spawn,                  {.v = (const char*[]){ TERMINAL, "-e", "glues", NULL } } },
 	{ MODKEY|ShiftMask,		XK_g,          shifttag,               { .i = -1 } },
 	/* Mod+H/J/K/L: focus windows in vim-style order. */
 	{ MODKEY,			XK_h,          focusstack,              {.i = -1 } },
@@ -235,7 +242,7 @@ static const Key keys[] = {
 	{ MODKEY,			XK_x,          spawn,                  {.v = termcmd } },
 	/* { MODKEY|ShiftMask,		XK_x,          spawn,                  SHCMD("") }, */
 	{ MODKEY,			XK_c,          killclient,              {0} },
-	/* { MODKEY|ShiftMask,		XK_c,          spawn,                  SHCMD("") }, */
+	{ MODKEY|ShiftMask,		XK_c,          spawn,                  {.v = (const char*[]){ "camview-box", NULL } } },
 	/* V is automatically bound above in STACKKEYS */
 	{ MODKEY,			XK_b,          spawn,                  {.v = (const char*[]){ BROWSER, NULL } } },
 	{ MODKEY|ControlMask,	XK_b,          spawn,                  {.v = (const char*[]){ "btmenu", NULL } } },
@@ -260,7 +267,7 @@ static const Key keys[] = {
 	{ MODKEY|ShiftMask,		XK_Page_Up,    shifttag,               { .i = -1 } },
 	{ MODKEY,			XK_Page_Down,  shiftview,              { .i = +1 } },
 	{ MODKEY|ShiftMask,		XK_Page_Down,  shifttag,               { .i = +1 } },
-	{ MODKEY,			XK_Insert,     spawn,                  SHCMD("xdotool type $(grep -v '^#' ~/.local/share/larbs/snippets | dmenu -i -l 50 | cut -d' ' -f1)") },
+	{ MODKEY,			XK_Insert,     spawn,                  {.v = (const char*[]){ "dmenusnippet", NULL } } },
 
 	{ MODKEY,			XK_F1,         spawn,                  {.v = (const char*[]){ "shortcuts-menu", NULL } } },
 	{ MODKEY|ShiftMask,	XK_F1,         spawn,                  {.v = (const char*[]){ "shortcuts-edit", NULL } } },
@@ -299,13 +306,13 @@ static const Key keys[] = {
 	{ 0, XF86XK_AudioMicMute,                      spawn,                  SHCMD("pactl set-source-mute @DEFAULT_SOURCE@ toggle") },
 	/* { 0, XF86XK_PowerOff,                       spawn,                  {.v = (const char*[]){ "sysact", NULL } } }, */
 	{ 0, XF86XK_Calculator,                        spawn,                  {.v = (const char*[]){ TERMINAL, "-e", "bc", "-l", NULL } } },
-	{ 0, XF86XK_Sleep,                             spawn,                  {.v = (const char*[]){ "sudo", "-A", "zzz", NULL } } },
+	{ 0, XF86XK_Sleep,                             spawn,                  {.v = (const char*[]){ "systemctl", "suspend", NULL } } },
 	{ 0, XF86XK_WWW,                               spawn,                  {.v = (const char*[]){ BROWSER, NULL } } },
 	{ 0, XF86XK_DOS,                               spawn,                  {.v = termcmd } },
 	{ 0, XF86XK_ScreenSaver,                       spawn,                  SHCMD("slock & xset dpms force off; mpc pause; pauseallmpv") },
 	{ 0, XF86XK_TaskPane,                          spawn,                  {.v = (const char*[]){ TERMINAL, "-e", "htop", NULL } } },
 	{ 0, XF86XK_Mail,                              spawn,                  SHCMD(TERMINAL " -e neomutt ; pkill -RTMIN+12 dwmblocks") },
-	{ 0, XF86XK_MyComputer,                        spawn,                  {.v = (const char*[]){ TERMINAL, "-e",  "lfub",  "/", NULL } } },
+	{ 0, XF86XK_MyComputer,                        spawn,                  {.v = (const char*[]){ TERMINAL, "-n", "lfterm", "-e",  "lfub",  "/", NULL } } },
 	/* { 0, XF86XK_Battery,                        spawn,                  SHCMD("") }, */
 	{ 0, XF86XK_Launch1,                           spawn,                  {.v = (const char*[]){ "xset", "dpms", "force", "off", NULL } } },
 	{ 0, XF86XK_TouchpadToggle,                    spawn,                  SHCMD("(synclient | grep 'TouchpadOff.*1' && synclient TouchpadOff=0) || synclient TouchpadOff=1") },

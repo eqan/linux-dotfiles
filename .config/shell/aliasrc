@@ -61,5 +61,8 @@ alias \
 
 alias \
 	lf="lfub" \
+	compress='"$HOME/.local/bin/compress"' \
+	mpd-start='systemctl --user start mpd.service' \
+	mpd-stop='systemctl --user stop mpd.service' \
 	magit="nvim -c MagitOnly" \
 	ref='shortcuts >/dev/null; source ${XDG_CONFIG_HOME:-$HOME/.config}/shell/shortcutrc ; source ${XDG_CONFIG_HOME:-$HOME/.config}/shell/shortcutenvrc ; source ${XDG_CONFIG_HOME:-$HOME/.config}/shell/zshnameddirrc'

@@ -1,0 +1,81 @@
+#!/bin/sh
+
+# Compile or run a document by extension. Called from Neovim's ,c mapping.
+file=${1:?Usage: compiler FILE}
+ext=${file##*.}
+dir=${file%/*}
+base=${file%.*}
+[ "$dir" = "$file" ] && dir=.
+[ -z "$dir" ] && dir=/
+
+cd "$dir" || exit 1
+
+case "$ext" in
+    [0-9]) preconv "$file" | refer -PS -e | groff -mandoc -T pdf > "${base}.pdf" ;;
+    mom|ms) preconv "$file" | refer -PS -e | groff -T pdf -m"$ext" > "${base}.pdf" ;;
+    c) cc "$file" -o "$base" && "./${base}" ;;
+    cob) cobc -x -o "$base" "$file" && "$base" ;;
+    cpp) g++ "$file" -o "$base" && "./${base}" ;;
+    cs) mcs "$file" && mono "${base}.exe" ;;
+    go) go run "$file" ;;
+    h) sudo make install ;;
+    java) javac -d classes "$file" && java -cp classes "$base" ;;
+    m) octave "$file" ;;
+    md|markdown|mdown)
+        case "$file" in
+            /*) markdown_source="$file"; markdown_base=${file%.*} ;;
+            *) markdown_source="$(pwd)/${file##*/}"; markdown_base="$(pwd)/${file##*/}"; markdown_base=${markdown_base%.*} ;;
+        esac
+        pdf="${markdown_base}.pdf"
+        temporary=$(mktemp "${pdf}.tmp.XXXXXX") || exit 1
+        mermaid_dir=$(mktemp -d "${TMPDIR:-/tmp}/markdown-preview.XXXXXX") || exit 1
+        trap 'rm -f -- "$temporary"; rm -rf -- "$mermaid_dir"' EXIT
+        mermaid_source="$mermaid_dir/document.md"
+        mermaid_mode=0
+        if markdown-mermaid "$markdown_source" "$mermaid_source" "$mermaid_dir"; then
+            mermaid_mode=1
+        else
+            status=$?
+            if [ "$status" -ne 3 ]; then
+                rm -f -- "$temporary"
+                rm -rf -- "$mermaid_dir"
+                exit "$status"
+            fi
+        fi
+
+        if [ "$mermaid_mode" -eq 1 ]; then
+            timeout_seconds=120
+            render_pipeline='lowdown --parse-no-intraemph --roff-traditional "$1" -Tms | sed -E "s|^(\\.PSPIC .*/diagram-[0-9]+\\.eps)$|\\1 7i 8i|" | groff -kept -ms -Tps | ps2pdf - "$2"'
+            render_source="$mermaid_source"
+        else
+            timeout_seconds=45
+            render_pipeline='lowdown --parse-no-intraemph --roff-traditional "$1" -Tms | groff -kept -ms -Tpdf > "$2"'
+            render_source="$markdown_source"
+        fi
+
+        if nice -n 19 timeout --signal=TERM --kill-after=5s "${timeout_seconds}s" \
+            bash -o pipefail -c "$render_pipeline" \
+            compiler "$render_source" "$temporary"; then
+            mv -f -- "$temporary" "$pdf"
+        else
+            status=$?
+            rm -f -- "$temporary"
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+                printf 'compiler: Markdown PDF conversion exceeded %s seconds: %s\n' "$timeout_seconds" "$file" >&2
+            fi
+            rm -rf -- "$mermaid_dir"
+            exit "$status"
+        fi
+        rm -rf -- "$mermaid_dir"
+        ;;
+    org) emacs "$file" --batch -u "$USER" -f org-latex-export-to-pdf ;;
+    py) python "$file" ;;
+    rink) rink -f "$file" ;;
+    [rR]md) Rscript -e "rmarkdown::render('$file', quiet=TRUE)" ;;
+    rs) cargo build ;;
+    sass) sassc -a "$file" "${base}.css" ;;
+    scad) openscad -o "${base}.stl" "$file" ;;
+    sent) setsid -f sent "$file" 2> /dev/null ;;
+    tex) tectonic --synctex --keep-logs "$file" ;;
+    *) sed -n '/^#!/s/^#!//p; q' "$file" | xargs -r -I % "$file" ;;
+esac

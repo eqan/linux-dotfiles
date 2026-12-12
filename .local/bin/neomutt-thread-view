@@ -1,0 +1,751 @@
+#!/usr/bin/env python3
+"""Browse only the messages NeoMutt pipes from the current thread."""
+
+import curses
+import fcntl
+from email import policy
+from email.header import decode_header as decode_encoded_header, make_header
+from email.parser import BytesHeaderParser, BytesParser
+from email.utils import parsedate_to_datetime, parseaddr
+from html.parser import HTMLParser
+import hashlib
+import locale
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import textwrap
+
+
+HEADER_LIMIT = 256 * 1024
+MAX_MESSAGE_BYTES = 16 * 1024 * 1024
+MAX_SESSION_BYTES = 256 * 1024 * 1024
+MAX_VIEW_ITEMS = 1024
+MAX_QUOTED_BLOCKS_PER_MESSAGE = 128
+MESSAGE_ID_PATTERN = re.compile(r"<[^<>\s]+>")
+QUOTE_PREFIX = re.compile(r"^[ \t]*(?P<prefix>(?:>[ \t]*)+)(?P<content>.*)$")
+QUOTE_MARKERS = re.compile(r"^(?P<prefix>>+)[ \t]?(?P<content>.*)$")
+QUOTE_ATTRIBUTION = re.compile(
+	r"^\s*(?:On\b.+\bwrote\s*:|Le\b.+\ba écrit\s*:|Am\b.+\bschrieb\s*:|"
+	r"El\b.+\bescribió\s*:|[-_]{2,}\s*(?:Original Message|Forwarded Message)\s*[-_]{2,}|"
+	r"Begin forwarded message:)\s*$",
+	re.IGNORECASE,
+)
+EMAIL_ADDRESS = re.compile(r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.IGNORECASE)
+SUBJECT_PREFIX = re.compile(r"^(?:(?:re|fw|fwd|tr|aw|sv)(?:\[[0-9]+\])?:\s*)+", re.IGNORECASE)
+FROM_SETTING = re.compile(r'^\s*set\s+from\s*=\s*["\']?([^"\'\s]+)', re.IGNORECASE)
+FRAME_HEADER = struct.Struct(">cBQ")
+FRAME_TYPES = {"anchor": b"A", "before": b"B", "thread": b"T"}
+BLOCK_TAGS = {"address", "article", "br", "dd", "div", "dl", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "ol", "p", "section", "table", "td", "th", "tr", "ul"}
+
+
+class HtmlBody(HTMLParser):
+	def __init__(self):
+		super().__init__(convert_charrefs=True)
+		self.parts = []
+		self.hidden = 0
+		self.stack = []
+		self.quote_depth = 0
+		self.line_start = True
+		self.last_char = ""
+
+	def boundary(self):
+		if self.parts and self.last_char != "\n":
+			self.parts.append("\n")
+			self.line_start = True
+			self.last_char = "\n"
+
+	def append_text(self, text):
+		lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+		for index, line in enumerate(lines):
+			if line:
+				if self.line_start and self.quote_depth:
+					self.parts.append(">" * self.quote_depth + " ")
+				self.parts.append(line)
+				self.line_start = False
+				self.last_char = line[-1]
+			if index < len(lines) - 1:
+				self.parts.append("\n")
+				self.line_start = True
+				self.last_char = "\n"
+
+	def handle_starttag(self, tag, attrs):
+		tag = tag.lower()
+		if tag in {"head", "script", "style", "noscript"}:
+			self.hidden += 1
+			self.stack.append((tag, True, False))
+			return
+		is_void = tag in {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+		if not is_void:
+			self.stack.append((tag, False, tag == "blockquote"))
+		if not self.hidden and tag == "blockquote":
+			self.boundary()
+			self.quote_depth += 1
+		elif not self.hidden and tag in BLOCK_TAGS:
+			self.boundary()
+
+	def handle_endtag(self, tag):
+		tag = tag.lower()
+		closed_quotes = 0
+		for index in range(len(self.stack) - 1, -1, -1):
+			if self.stack[index][0] == tag:
+				for _, hidden, is_quote in reversed(self.stack[index:]):
+					if hidden:
+						self.hidden = max(0, self.hidden - 1)
+					if is_quote:
+						closed_quotes += 1
+				del self.stack[index:]
+				break
+		if not self.hidden and (tag in BLOCK_TAGS or closed_quotes):
+			self.boundary()
+		self.quote_depth = max(0, self.quote_depth - closed_quotes)
+
+	def handle_data(self, data):
+		if not self.hidden:
+			self.append_text(data)
+
+
+def decode_header(value):
+	try:
+		return str(make_header(decode_encoded_header(str(value or "")))).strip()
+	except (LookupError, UnicodeError, ValueError):
+		return str(value or "").strip()
+
+
+def parse_headers(raw):
+	separator = raw.find(b"\r\n\r\n")
+	if separator < 0:
+		separator = raw.find(b"\n\n")
+	if separator >= 0:
+		raw = raw[:separator + 4]
+	return BytesHeaderParser(policy=policy.default).parsebytes(raw[:HEADER_LIMIT])
+
+
+def session_path():
+	tty = os.stat("/dev/tty")
+	identity = f"{os.getuid()}:{tty.st_rdev}:{tty.st_ino}".encode("utf-8")
+	key = hashlib.sha256(identity).hexdigest()[:20]
+	base = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")).expanduser()
+	base = base / f"neomutt-thread-{os.getuid()}"
+	base.mkdir(mode=0o700, parents=True, exist_ok=True)
+	info = base.stat()
+	if info.st_uid != os.getuid() or info.st_mode & 0o077:
+		raise RuntimeError(f"Thread scratch directory is not private: {base}")
+	return base / key
+
+
+def begin_session():
+	directory = session_path()
+	if directory.is_symlink():
+		directory.unlink()
+	elif directory.exists():
+		info = directory.stat()
+		if info.st_uid != os.getuid() or not directory.is_dir():
+			raise RuntimeError(f"Unsafe thread scratch path: {directory}")
+		shutil.rmtree(directory)
+	directory.mkdir(mode=0o700)
+	(directory / "messages.bin").touch(mode=0o600)
+
+
+def require_session():
+	directory = session_path()
+	if directory.is_symlink() or not directory.is_dir():
+		raise RuntimeError("Thread session was not started")
+	info = directory.stat()
+	if info.st_uid != os.getuid() or info.st_mode & 0o077:
+		raise RuntimeError("Thread session permissions are unsafe")
+	return directory, directory / "messages.bin"
+
+
+def _read_headers(stream):
+	chunks = bytearray()
+	while len(chunks) < HEADER_LIMIT:
+		chunk = stream.read(min(8192, HEADER_LIMIT - len(chunks)))
+		if not chunk:
+			break
+		chunks.extend(chunk)
+		if b"\r\n\r\n" in chunks or b"\n\n" in chunks:
+			break
+	return bytes(chunks)
+
+
+def append_pipe_message(stream, phase):
+	_, records = require_session()
+	if phase == b"B":
+		headers = _read_headers(stream)
+		while stream.read(64 * 1024):
+			pass
+		with records.open("r+b") as output:
+			fcntl.flock(output.fileno(), fcntl.LOCK_EX)
+			output.seek(0, os.SEEK_END)
+			output.write(FRAME_HEADER.pack(phase, 0, len(headers)))
+			output.write(headers)
+		return
+
+	# Spool first, then append a complete frame while holding the file lock.
+	# NeoMutt may invoke the pipe command once per tagged message, so writing
+	# each frame in place while reading stdin risks interleaving writers.
+	stored = 0
+	truncated = False
+	with tempfile.TemporaryFile() as spool:
+		while True:
+			chunk = stream.read(64 * 1024)
+			if not chunk:
+				break
+			allowed = min(len(chunk), MAX_MESSAGE_BYTES - stored)
+			if allowed:
+				spool.write(chunk[:allowed])
+				stored += allowed
+			if len(chunk) > allowed:
+				truncated = True
+		with records.open("r+b") as output:
+			fcntl.flock(output.fileno(), fcntl.LOCK_EX)
+			output.seek(0, os.SEEK_END)
+			if output.tell() + FRAME_HEADER.size + stored > MAX_SESSION_BYTES:
+				return
+			output.write(FRAME_HEADER.pack(phase, int(truncated), stored))
+			spool.seek(0)
+			shutil.copyfileobj(spool, output, 64 * 1024)
+
+
+def read_records(records_path):
+	with records_path.open("rb") as source:
+		while True:
+			header = source.read(FRAME_HEADER.size)
+			if not header:
+				return
+			if len(header) != FRAME_HEADER.size:
+				raise RuntimeError("Thread capture is incomplete")
+			phase, flags, size = FRAME_HEADER.unpack(header)
+			position = source.tell()
+			if phase == b"B":
+				raw = source.read(min(size, HEADER_LIMIT))
+			else:
+				raw = None
+			source.seek(position + size)
+			yield phase, flags, size, position, raw
+
+
+def load_entries(directory):
+	_, records = require_session()
+	anchor_id = None
+	original_tag_ids = set()
+	thread_by_id = {}
+	anchor_entry = None
+	for phase, flags, size, offset, raw in read_records(records):
+		if raw is None:
+			with records.open("rb") as source:
+				source.seek(offset)
+				raw = source.read(min(size, HEADER_LIMIT))
+		headers = parse_headers(raw)
+		message_id = str(headers.get("Message-ID", "")).strip()
+		if not MESSAGE_ID_PATTERN.fullmatch(message_id):
+			continue
+		name, address = parseaddr(decode_header(headers.get("From", "Unknown sender")))
+		recipients = [decode_header(headers.get(name, "")) for name in ("To", "Cc")]
+		recipients = ", ".join(value for value in recipients if value)
+		entry = {
+			"id": message_id,
+			"from": name or address or "Unknown sender",
+			"from_address": address.casefold(),
+			"to": recipients,
+			"date": str(headers.get("Date", "")),
+			"subject": decode_header(headers.get("Subject", "")),
+			"offset": offset,
+			"size": size,
+			"truncated": bool(flags & 1),
+			"body": None,
+		}
+		if phase == b"B":
+			original_tag_ids.add(message_id)
+		elif phase == b"A":
+			anchor_id = message_id
+			anchor_entry = entry
+		elif phase == b"T":
+			thread_by_id[message_id] = entry
+
+	if anchor_entry is None:
+		return [], None, original_tag_ids, records
+	thread_by_id.setdefault(anchor_entry["id"], anchor_entry)
+	entries = list(thread_by_id.values())
+	entries.sort(key=lambda item: (date_key(item["date"]), item["id"]), reverse=True)
+	return entries, anchor_id, original_tag_ids, records
+
+
+def date_key(value):
+	try:
+		date = parsedate_to_datetime(value)
+		return date.timestamp() if date else 0
+	except (TypeError, ValueError, OverflowError):
+		return 0
+
+
+def date_label(value):
+	try:
+		date = parsedate_to_datetime(value)
+		if date:
+			return date.astimezone().strftime("%Y-%m-%d %H:%M")
+	except (TypeError, ValueError, OverflowError):
+		pass
+	return value or "Unknown date"
+
+
+def read_message(entry, records):
+	with records.open("rb") as source:
+		source.seek(entry["offset"])
+		return source.read(entry["size"])
+
+
+def body_text(raw):
+	message = BytesParser(policy=policy.default).parsebytes(raw)
+	plain = []
+	html = []
+	for part in message.walk():
+		if part.is_multipart() or part.get_content_disposition() == "attachment":
+			continue
+		if part.get_content_maintype() != "text":
+			continue
+		try:
+			content = part.get_content()
+		except (LookupError, UnicodeError):
+			continue
+		if part.get_content_subtype() == "plain":
+			if str(part.get_param("format", header="content-type") or "").lower() == "flowed":
+				content = reflow_format_flowed(
+					content,
+					str(part.get_param("delsp", header="content-type") or "").lower() == "yes",
+				)
+			plain.append(content)
+		elif part.get_content_subtype() == "html":
+			parser = HtmlBody()
+			parser.feed(content)
+			parser.close()
+			html.append("".join(parser.parts))
+	text = "\n\n".join(plain) if plain else (html[-1] if html else "[No readable text body]")
+	text = text.replace("\r\n", "\n").replace("\r", "\n")
+	text = re.sub(r"[ \t]+\n", "\n", text)
+	text = re.sub(r"\n{3,}", "\n\n", text)
+	return text.strip()
+
+
+def reflow_format_flowed(text, delsp):
+	"""Join RFC 3676 soft lines while retaining quote depth for the viewer."""
+	logical_lines = []
+	current = None
+	current_depth = 0
+
+	def flush():
+		nonlocal current
+		if current is not None:
+			prefix = ">" * current_depth
+			logical_lines.append(f"{prefix}{' ' if prefix else ''}{current}")
+			current = None
+
+	for physical in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+		# Remove RFC 3676 space-stuffing before identifying quote markers.
+		line = physical[1:] if physical.startswith(" ") else physical
+		match = QUOTE_MARKERS.match(line)
+		if match:
+			depth = len(match.group("prefix"))
+			content = match.group("content")
+		else:
+			depth, content = 0, line
+		flowed = content.endswith(" ") and content != "-- "
+		if current is not None and depth != current_depth:
+			flush()
+		if current is None:
+			current_depth = depth
+			current = content[:-1] if flowed and delsp else content
+		else:
+			current += content[:-1] if flowed and delsp else content
+		if not flowed:
+			flush()
+	flush()
+	return "\n".join(logical_lines)
+
+
+def own_addresses():
+	addresses = set()
+	config_dir = Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "mutt" / "accounts"
+	try:
+		for path in config_dir.glob("*.muttrc"):
+			info = path.stat()
+			if not path.is_file() or info.st_uid != os.getuid():
+				continue
+			with path.open(encoding="utf-8", errors="replace") as source:
+				for line in source:
+					match = FROM_SETTING.match(line)
+					if match:
+						addresses.add(match.group(1).casefold())
+	except OSError:
+		pass
+	return addresses
+
+
+def clean_subject(value):
+	return SUBJECT_PREFIX.sub("", value or "").strip()
+
+
+def quoted_message_blocks(text):
+	blocks = []
+	active = {}
+	pending_attribution = {}
+	order = 0
+
+	def close_from(depth):
+		for active_depth in list(active):
+			if active_depth >= depth:
+				active.pop(active_depth, None)
+
+	def start_block(depth):
+		nonlocal order
+		block = {
+			"depth": depth,
+			"attribution": pending_attribution.pop(depth, ""),
+			"lines": [],
+			"order": order,
+		}
+		order += 1
+		blocks.append(block)
+		active[depth] = block
+
+	for line in text.splitlines():
+		match = QUOTE_PREFIX.match(line)
+		if not match:
+			if not line.strip():
+				if active:
+					active[max(active)]["lines"].append("")
+				continue
+			close_from(1)
+			pending_attribution.clear()
+			if QUOTE_ATTRIBUTION.match(line):
+				pending_attribution[1] = line.strip()
+			continue
+
+		depth = match.group("prefix").count(">")
+		content = match.group("content").lstrip()
+		if QUOTE_ATTRIBUTION.match(content):
+			close_from(depth + 1)
+			pending_attribution[depth + 1] = content.strip()
+			continue
+
+		close_from(depth + 1)
+		if depth in pending_attribution:
+			close_from(depth)
+		if depth not in active:
+			if len(blocks) >= MAX_QUOTED_BLOCKS_PER_MESSAGE:
+				break
+			start_block(depth)
+		active[depth]["lines"].append(content)
+
+	close_from(1)
+	result = []
+	for block in blocks:
+		body = "\n".join(block["lines"])
+		body = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", body).strip()
+		if body:
+			result.append({
+				"depth": block["depth"],
+				"attribution": block["attribution"],
+				"body": body,
+			})
+	return result
+
+
+def quote_source_label(attribution, number):
+	if not attribution:
+		return f"Quoted reply {number}"
+	address = EMAIL_ADDRESS.search(attribution)
+	if address:
+		prefix = attribution[:address.start()].rstrip(" <,\t")
+		name = prefix.rsplit(",", 1)[-1].strip()
+		name = re.sub(r"^(?:On|Le|Am|El)\s+", "", name, flags=re.IGNORECASE)
+		if name:
+			return f"{name} <{address.group(0)}>"
+		return address.group(0)
+	label = re.sub(r"^(?:On|Le|Am|El)\s+", "", attribution.strip(), flags=re.IGNORECASE)
+	return label[:100] or f"Quoted reply {number}"
+
+
+def write_restore_config(mode):
+	directory, records = require_session()
+	_, _, original_tag_ids, _ = load_entries(directory)
+	path = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))).expanduser() / "neomutt-thread-restore.rc"
+	path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+	if path.parent.is_symlink() or path.parent.stat().st_uid != os.getuid():
+		raise RuntimeError(f"Unsafe NeoMutt restore directory: {path.parent}")
+	return_to_pager = "<display-message>" if mode == "restore-pager" else ""
+	viewer_keys = f"<shell-escape>neomutt-thread-view view<enter>{return_to_pager}"
+	commands = [f'push "{viewer_keys}"']
+	for message_id in sorted(original_tag_ids, reverse=True):
+		pattern = re.escape(message_id[1:-1])
+		keys = f"<tag-pattern>~i {pattern}<enter>"
+		quoted = keys.replace("\\", "\\\\").replace('"', '\\"')
+		commands.append(f'push "{quoted}"')
+	fd, temporary = tempfile.mkstemp(prefix=".neomutt-thread-restore-", dir=path.parent)
+	try:
+		with os.fdopen(fd, "w", encoding="utf-8") as output:
+			output.write("\n".join(commands) + "\n")
+		os.chmod(temporary, 0o600)
+		os.replace(temporary, path)
+	finally:
+		try:
+			os.unlink(temporary)
+		except FileNotFoundError:
+			pass
+
+
+def authored_body(text):
+	"""Hide quoted history and its attribution; it remains available via t."""
+	lines = text.splitlines()
+	visible = []
+	for index, line in enumerate(lines):
+		if QUOTE_PREFIX.match(line):
+			continue
+		if QUOTE_ATTRIBUTION.match(line):
+			next_line = index + 1
+			while next_line < len(lines) and not lines[next_line].strip():
+				next_line += 1
+			if next_line < len(lines) and QUOTE_PREFIX.match(lines[next_line]):
+				continue
+		visible.append(line)
+	text = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", "\n".join(visible)).strip()
+	return text or "[No new reply text. Press t to show quoted history.]"
+
+
+def display_body_lines(text, width, show_quotes):
+	lines = text.splitlines() or [""]
+	if not show_quotes:
+		lines = authored_body(text).splitlines()
+	result = []
+	for line in lines:
+		match = QUOTE_PREFIX.match(line)
+		if match:
+			depth = match.group("prefix").count(">")
+			shown = ">" * depth + (" " if depth else "") + match.group("content")
+		elif show_quotes and QUOTE_ATTRIBUTION.match(line):
+			depth, shown = 1, line.strip()
+		else:
+			depth, shown = 0, line
+		wrapped = textwrap.wrap(shown, max(1, width), replace_whitespace=False, drop_whitespace=True) or [""]
+		result.extend((part, depth) for part in wrapped)
+	return result
+
+
+def copy_selected(entry, records):
+	command = shutil.which("neomutt-copy-content")
+	if not command:
+		candidate = Path(__file__).with_name("neomutt-copy-content")
+		command = str(candidate) if candidate.is_file() else None
+	if not command:
+		return False, "Copy helper is unavailable"
+	try:
+		if entry["kind"] == "quote":
+			message = entry["parent"]
+			blocks = quoted_message_blocks(body_text(read_message(message, records)))
+			text = blocks[entry["quote_index"]]["body"]
+			command_args = [command, "--text"]
+			input_data = text.encode("utf-8")
+			success_status = "Quoted reply copied"
+		else:
+			command_args = [command]
+			input_data = read_message(entry, records)
+			success_status = "Selected message copied"
+		result = subprocess.run(
+			command_args, input=input_data,
+			stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=12, check=False,
+		)
+	except (OSError, subprocess.TimeoutExpired):
+		return False, "Clipboard copy failed"
+	if result.returncode:
+		message = result.stderr.decode("utf-8", "replace").strip().splitlines()
+		return False, (message[-1] if message else "Clipboard copy failed")[:160]
+	return True, success_status
+
+
+def run_viewer(directory):
+	messages, _, _, records = load_entries(directory)
+	if not messages:
+		return 1
+	my_addresses = own_addresses()
+	view_entries = []
+	quoted_count = 0
+	for message in messages:
+		if len(view_entries) >= MAX_VIEW_ITEMS:
+			break
+		message["kind"] = "message"
+		message["subject"] = clean_subject(message["subject"])
+		if message["from_address"] and message["from_address"] in my_addresses:
+			message["display_from"] = f"To: {message['to'] or 'recipients'}"
+		else:
+			message["display_from"] = f"From: {message['from']}"
+		view_entries.append(message)
+		if len(view_entries) >= MAX_VIEW_ITEMS:
+			break
+		blocks = quoted_message_blocks(body_text(read_message(message, records)))
+		for quote_index, block in enumerate(blocks):
+			if len(view_entries) >= MAX_VIEW_ITEMS:
+				break
+			quoted_count += 1
+			view_entries.append({
+				"id": f"{message['id']}#quote-{quote_index}",
+				"kind": "quote",
+				"parent": message,
+				"quote_index": quote_index,
+				"date": message["date"],
+				"from": quote_source_label(block["attribution"], quote_index + 1),
+				"subject": message["subject"],
+			})
+	selected = next((index for index, entry in enumerate(view_entries)
+		if entry["kind"] == "message"), 0)
+	body_offset = 0
+	show_quotes = False
+	status = "j/k: newer/older  t: quoted history  PgUp/PgDn: scroll  F6: copy  q: return"
+	last_width = 0
+	last_body = []
+	last_entry_id = None
+
+	def draw(screen):
+		nonlocal selected, body_offset, status, last_width, last_body, last_entry_id, show_quotes
+		curses.curs_set(0)
+		screen.keypad(True)
+		try:
+			curses.set_escdelay(25)
+		except curses.error:
+			pass
+		while True:
+			screen.erase()
+			height, width = screen.getmaxyx()
+			list_height = max(1, min(len(view_entries), max(3, height // 4)))
+			list_top = 2
+			list_start = max(0, min(selected - list_height // 2, len(view_entries) - list_height))
+			title = f"Conversation  {len(messages)} emails  {quoted_count} quoted replies  {'quotes: shown' if show_quotes else 'quotes: hidden'}"
+			screen.addnstr(0, 0, title, max(0, width - 1), curses.A_BOLD)
+			for row in range(list_height):
+				index = list_start + row
+				entry = view_entries[index]
+				marker = ">" if index == selected else " "
+				if entry["kind"] == "quote":
+					line = f"{marker}   quoted reply  {entry['from']}  {entry['subject']}"
+				else:
+					line = f"{marker} {date_label(entry['date'])}  {entry['display_from']}  {entry['subject']}"
+				attr = curses.A_REVERSE | curses.A_BOLD if index == selected else curses.A_NORMAL
+				try:
+					screen.addnstr(list_top + row, 0, line, max(0, width - 1), attr)
+				except curses.error:
+					pass
+			body_top = list_top + list_height + 1
+			entry = view_entries[selected]
+			if last_entry_id != entry["id"] or last_width != width:
+				if entry["kind"] == "quote":
+					parent_raw = read_message(entry["parent"], records)
+					blocks = quoted_message_blocks(body_text(parent_raw))
+					selected_text = blocks[entry["quote_index"]]["body"]
+				else:
+					raw = read_message(entry, records)
+					selected_text = body_text(raw)
+				last_body = display_body_lines(selected_text, max(1, width - 2), show_quotes)
+				last_entry_id = entry["id"]
+				last_width = width
+				body_offset = 0
+			body_height = max(1, height - body_top - 2)
+			for row, (line, quote_depth) in enumerate(last_body[body_offset:body_offset + body_height]):
+				try:
+					style = curses.A_DIM if quote_depth else curses.A_NORMAL
+					screen.addnstr(body_top + row, 1, line, max(0, width - 2), style)
+				except curses.error:
+					pass
+			screen.attron(curses.A_REVERSE)
+			try:
+				screen.addnstr(height - 1, 0, status, max(0, width - 1))
+			except curses.error:
+				pass
+			screen.attroff(curses.A_REVERSE)
+			screen.refresh()
+			key = screen.getch()
+			if key in (ord("q"), 27):
+				return
+			if key in (ord("j"), curses.KEY_DOWN):
+				selected = min(len(view_entries) - 1, selected + 1)
+			elif key in (ord("k"), curses.KEY_UP):
+				selected = max(0, selected - 1)
+			elif key == ord("t"):
+				show_quotes = not show_quotes
+				last_entry_id = None
+			elif key in (curses.KEY_NPAGE, ord(" ")):
+				body_offset += max(1, body_height - 1)
+			elif key in (curses.KEY_PPAGE, ord("b")):
+				body_offset = max(0, body_offset - max(1, body_height - 1))
+			elif key == curses.KEY_HOME:
+				selected = 0
+			elif key == curses.KEY_END:
+				selected = len(view_entries) - 1
+			elif key == curses.KEY_F6:
+				ok, status = copy_selected(view_entries[selected], records)
+			elif key in (curses.KEY_RESIZE,):
+				last_width = 0
+
+	try:
+		locale.setlocale(locale.LC_ALL, "")
+		curses.wrapper(draw)
+		return 0
+	except (curses.error, OSError, RuntimeError) as error:
+		print(f"Thread viewer: {error}", file=sys.stderr)
+		return 1
+
+
+def open_viewer():
+	directory, _ = require_session()
+	try:
+		tty = os.open("/dev/tty", os.O_RDWR)
+	except OSError as error:
+		print(f"Thread viewer needs an interactive terminal: {error}", file=sys.stderr)
+		return 1
+	old_stdin = os.dup(0)
+	old_stdout = os.dup(1)
+	try:
+		os.dup2(tty, 0)
+		os.dup2(tty, 1)
+		return run_viewer(directory)
+	finally:
+		os.dup2(old_stdin, 0)
+		os.dup2(old_stdout, 1)
+		os.close(old_stdin)
+		os.close(old_stdout)
+		os.close(tty)
+		shutil.rmtree(directory, ignore_errors=True)
+		try:
+			(Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))).expanduser() / "neomutt-thread-restore.rc").unlink()
+		except FileNotFoundError:
+			pass
+
+
+def main():
+	if len(sys.argv) != 2:
+		print("Usage: neomutt-thread-view {begin|anchor|before|thread|restore-index|restore-pager|view}", file=sys.stderr)
+		return 2
+	mode = sys.argv[1]
+	try:
+		if mode == "begin":
+			begin_session()
+		elif mode in {"anchor", "before", "thread"}:
+			append_pipe_message(sys.stdin.buffer, FRAME_TYPES[mode])
+		elif mode in {"restore-index", "restore-pager"}:
+			write_restore_config(mode)
+		elif mode == "view":
+			return open_viewer()
+		else:
+			print(f"Unknown thread viewer mode: {mode}", file=sys.stderr)
+			return 2
+	except (OSError, RuntimeError, ValueError, struct.error) as error:
+		print(f"NeoMutt thread viewer: {error}", file=sys.stderr)
+		return 1
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

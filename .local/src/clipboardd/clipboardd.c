@@ -8,6 +8,7 @@
 #include <limits.h>
 #include <libgen.h>
 #include <stdint.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,14 +23,37 @@ static char *read_cmd(const char *cmd, size_t *length) {
     FILE *fp = popen(cmd, "r");
     if (!fp) return NULL;
     size_t cap = 4096, len = 0;
-    char *data = malloc(cap);
+    char *data = malloc(cap + 1);
     if (!data) { pclose(fp); return NULL; }
-    while (!feof(fp)) {
-        if (len == cap) { cap *= 2; data = realloc(data, cap); if (!data) break; }
-        len += fread(data + len, 1, cap - len, fp);
+    for (;;) {
+        if (len == cap) {
+            if (cap > SIZE_MAX / 2 - 1) {
+                free(data);
+                pclose(fp);
+                return NULL;
+            }
+            cap *= 2;
+            char *grown = realloc(data, cap + 1);
+            if (!grown) {
+                free(data);
+                pclose(fp);
+                return NULL;
+            }
+            data = grown;
+        }
+        size_t count = fread(data + len, 1, cap - len, fp);
+        len += count;
+        if (count == 0) {
+            if (ferror(fp)) {
+                free(data);
+                pclose(fp);
+                return NULL;
+            }
+            break;
+        }
     }
     pclose(fp);
-    if (!data) return NULL;
+    data[len] = '\0';
     *length = len;
     return data;
 }
@@ -61,6 +85,46 @@ static int mkdir_parent(void) {
     cache_dirs(base, sizeof base, dir, sizeof dir);
     mkdir(base, 0700);
     mkdir(dir, 0700);
+    return 0;
+}
+
+static int ensure_schema(sqlite3 *db) {
+    if (sqlite3_exec(db, "BEGIN IMMEDIATE", NULL, NULL, NULL) != SQLITE_OK)
+        return 0;
+    if (sqlite3_exec(db,
+        "CREATE TABLE IF NOT EXISTS items("
+        "id INTEGER PRIMARY KEY, created INTEGER NOT NULL, kind TEXT NOT NULL, "
+        "mime TEXT NOT NULL, data BLOB NOT NULL, digest TEXT UNIQUE NOT NULL, "
+        "copy_count INTEGER NOT NULL DEFAULT 1);",
+        NULL, NULL, NULL) != SQLITE_OK)
+        goto rollback;
+
+    int has_copy_count = 0;
+    sqlite3_stmt *columns = NULL;
+    if (sqlite3_prepare_v2(db, "PRAGMA table_info(items)", -1, &columns, NULL) != SQLITE_OK)
+        goto rollback;
+    while (sqlite3_step(columns) == SQLITE_ROW) {
+        const unsigned char *name = sqlite3_column_text(columns, 1);
+        if (name && strcmp((const char *)name, "copy_count") == 0) {
+            has_copy_count = 1;
+            break;
+        }
+    }
+    sqlite3_finalize(columns);
+    if (!has_copy_count && sqlite3_exec(db,
+        "ALTER TABLE items ADD COLUMN copy_count INTEGER NOT NULL DEFAULT 1",
+        NULL, NULL, NULL) != SQLITE_OK)
+        goto rollback;
+    if (sqlite3_exec(db,
+        "CREATE INDEX IF NOT EXISTS items_popularity "
+        "ON items(copy_count DESC, created DESC, id DESC)",
+        NULL, NULL, NULL) != SQLITE_OK)
+        goto rollback;
+    if (sqlite3_exec(db, "COMMIT", NULL, NULL, NULL) == SQLITE_OK)
+        return 1;
+
+rollback:
+    sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
     return 0;
 }
 
@@ -122,7 +186,62 @@ static int text_is_blank(const unsigned char *data, size_t len) {
     return 1;
 }
 
-static void capture(sqlite3 *db) {
+static Window managed_clipboard_owner = None;
+
+static int retain_clipboard(Display *display, Atom clipboard, Window previous_owner,
+                            const char *target, const void *data, size_t length) {
+    int pipefd[2];
+    if (pipe(pipefd) < 0) return 0;
+
+    pid_t child = fork();
+    if (child < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return 0;
+    }
+    if (child == 0) {
+        close(pipefd[1]);
+        if (dup2(pipefd[0], STDIN_FILENO) < 0) _exit(127);
+        close(pipefd[0]);
+        execlp("xclip", "xclip", "-quiet", "-selection", "clipboard",
+               "-t", target, "-i", (char *)NULL);
+        _exit(127);
+    }
+
+    close(pipefd[0]);
+    const unsigned char *cursor = data;
+    size_t remaining = length;
+    while (remaining) {
+        ssize_t written = write(pipefd[1], cursor, remaining);
+        if (written < 0 && errno == EINTR) continue;
+        if (written <= 0) {
+            close(pipefd[1]);
+            return 0;
+        }
+        cursor += written;
+        remaining -= (size_t)written;
+    }
+    close(pipefd[1]);
+
+    /* xclip now owns CLIPBOARD and serves subsequent Ctrl+V requests. */
+    const struct timespec pause = { .tv_sec = 0, .tv_nsec = 5000000 };
+    for (int attempt = 0; attempt < 100; attempt++) {
+        XSync(display, False);
+        Window owner = XGetSelectionOwner(display, clipboard);
+        if (owner != None && owner != previous_owner) {
+            managed_clipboard_owner = owner;
+            return 1;
+        }
+        nanosleep(&pause, NULL);
+    }
+    return 0;
+}
+
+static void capture(Display *display, Atom clipboard, sqlite3 *db, int count_copy) {
+    Window previous_owner = XGetSelectionOwner(display, clipboard);
+    if (previous_owner == managed_clipboard_owner) return;
+    managed_clipboard_owner = None;
+
     size_t targets_len = 0;
     char *targets = read_cmd("xclip -selection clipboard -o -t TARGETS 2>/dev/null", &targets_len);
     if (!targets) return;
@@ -145,19 +264,51 @@ static void capture(sqlite3 *db) {
     char digest[32];
     snprintf(digest, sizeof digest, "%016llx", (unsigned long long)hash_data(kind, (unsigned char *)data, len));
     sqlite3_stmt *stmt = NULL;
-    sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO items(created,kind,mime,data,digest) VALUES(strftime('%s','now'),?,?,?,?)", -1, &stmt, NULL);
+    if (sqlite3_prepare_v2(db,
+        "INSERT INTO items(created,kind,mime,data,digest,copy_count) "
+        "VALUES(strftime('%s','now'),?,?,?,?,1) "
+        "ON CONFLICT(digest) DO UPDATE SET "
+        "created=excluded.created,copy_count=items.copy_count+?",
+        -1, &stmt, NULL) != SQLITE_OK) {
+        free(data);
+        return;
+    }
     sqlite3_bind_text(stmt, 1, kind, -1, SQLITE_STATIC);
     sqlite3_bind_text(stmt, 2, mime, -1, SQLITE_STATIC);
     sqlite3_bind_blob(stmt, 3, data, (int)len, SQLITE_TRANSIENT);
     sqlite3_bind_text(stmt, 4, digest, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 5, count_copy);
     sqlite3_step(stmt); sqlite3_finalize(stmt);
-    sqlite3_prepare_v2(db, "UPDATE items SET created=strftime('%s','now') WHERE digest=?", -1, &stmt, NULL);
-    sqlite3_bind_text(stmt, 1, digest, -1, SQLITE_TRANSIENT); sqlite3_step(stmt); sqlite3_finalize(stmt);
     sqlite3_exec(db, "DELETE FROM items WHERE id IN (SELECT id FROM items ORDER BY created DESC, id DESC LIMIT -1 OFFSET 300)", NULL, NULL, NULL);
+    const char *target = strcmp(kind, "image") == 0 ? "image/png" : "UTF8_STRING";
+    retain_clipboard(display, clipboard, previous_owner, target, data, len);
     free(data);
 }
 
+static void restore_latest_if_unowned(Display *display, Atom clipboard, sqlite3 *db) {
+    if (XGetSelectionOwner(display, clipboard) != None) return;
+
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db,
+        "SELECT kind,data FROM items ORDER BY created DESC,id DESC LIMIT 1",
+        -1, &stmt, NULL) != SQLITE_OK)
+        return;
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+        const unsigned char *kind = sqlite3_column_text(stmt, 0);
+        const void *data = sqlite3_column_blob(stmt, 1);
+        int length = sqlite3_column_bytes(stmt, 1);
+        if (kind && data && length > 0) {
+            const char *target = strcmp((const char *)kind, "image") == 0
+                ? "image/png" : "UTF8_STRING";
+            retain_clipboard(display, clipboard, None, target, data, (size_t)length);
+        }
+    }
+    sqlite3_finalize(stmt);
+}
+
 int main(void) {
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGCHLD, SIG_IGN);
     mkdir_parent();
     char path[PATH_MAX]; db_path(path, sizeof path);
     char lockpath[PATH_MAX]; snprintf(lockpath, sizeof lockpath, "%s/.daemon.lock", dirname(strdup(path)));
@@ -165,7 +316,12 @@ int main(void) {
     if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) < 0) return 0;
     sqlite3 *db = NULL;
     if (sqlite3_open(path, &db) != SQLITE_OK) return 1;
-    sqlite3_exec(db, "PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY, created INTEGER NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, digest TEXT UNIQUE NOT NULL);", NULL, NULL, NULL);
+    sqlite3_busy_timeout(db, 3000);
+    sqlite3_exec(db, "PRAGMA journal_mode=WAL", NULL, NULL, NULL);
+    if (!ensure_schema(db)) {
+        sqlite3_close(db);
+        return 1;
+    }
     Display *display = XOpenDisplay(NULL);
     int event_base, error_base;
     if (!display || !XFixesQueryExtension(display, &event_base, &error_base)) return 1;
@@ -173,10 +329,14 @@ int main(void) {
     Atom clipboard = XInternAtom(display, "CLIPBOARD", False);
     XFixesSelectSelectionInput(display, root, clipboard, XFixesSetSelectionOwnerNotifyMask);
     XFlush(display);
-    capture(db);
+    capture(display, clipboard, db, 0);
+    restore_latest_if_unowned(display, clipboard, db);
     for (;;) {
         XEvent event;
         XNextEvent(display, &event);
-        if (event.type == event_base + XFixesSelectionNotify) capture(db);
+        if (event.type == event_base + XFixesSelectionNotify) {
+            capture(display, clipboard, db, 1);
+            restore_latest_if_unowned(display, clipboard, db);
+        }
     }
 }

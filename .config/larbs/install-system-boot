@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the root-owned parts of the LARBS/X210Ai desktop startup.
+# Install the root-owned X210Ai desktop boot configuration.
 # Run once as root:
 #   sudo ~/.config/larbs/install-system-boot
 
@@ -28,6 +28,8 @@ mountpoint -q /boot/efi || {
 	exit 1
 }
 
+SUDO_USER="$user_name" "$user_home/.config/larbs/install-ly-upstream"
+
 chmod +x /etc/grub.d/10_linux
 
 if [ -f "$getty_file" ]; then
@@ -35,13 +37,9 @@ if [ -f "$getty_file" ]; then
 	mv "$getty_file" "$backup_dir/getty/override.conf"
 fi
 install -Dm644 "$user_home/.config/larbs/dwm.desktop" /usr/share/xsessions/dwm.desktop
-install -Dm644 "$user_home/.local/share/thiemeyer_road_to_samarkand.jpg" /boot/grub/larbs-wallpaper.jpg
-
-sed -i '/^setfont[[:space:]]/d' "$vconsole_file"
-if grep -q '^FONT=' "$vconsole_file" 2>/dev/null; then
-	sed -i 's/^FONT=.*/FONT=ter-132n/' "$vconsole_file"
-else
-	echo 'FONT=ter-132n' >>"$vconsole_file"
+wallpaper="$user_home/.local/share/thiemeyer_road_to_samarkand.jpg"
+if [ -f "$wallpaper" ]; then
+	install -Dm644 "$wallpaper" /boot/grub/larbs-wallpaper.jpg
 fi
 
 if ! grep -q '^GRUB_TIMEOUT_STYLE=' "$grub_defaults"; then
@@ -67,10 +65,14 @@ elif ! grep -q '^GRUB_DISABLE_OS_PROBER=' "$grub_defaults"; then
 else
 	sed -i 's/^GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/' "$grub_defaults"
 fi
-if grep -q '^#GRUB_BACKGROUND=' "$grub_defaults"; then
-	sed -i 's|^#GRUB_BACKGROUND=.*|GRUB_BACKGROUND=/boot/grub/larbs-wallpaper.jpg|' "$grub_defaults"
-elif ! grep -q '^GRUB_BACKGROUND=' "$grub_defaults"; then
-	echo 'GRUB_BACKGROUND=/boot/grub/larbs-wallpaper.jpg' >>"$grub_defaults"
+if [ -f "$wallpaper" ]; then
+	if grep -q '^#GRUB_BACKGROUND=' "$grub_defaults"; then
+		sed -i 's|^#GRUB_BACKGROUND=.*|GRUB_BACKGROUND=/boot/grub/larbs-wallpaper.jpg|' "$grub_defaults"
+	elif grep -q '^GRUB_BACKGROUND=' "$grub_defaults"; then
+		sed -i 's|^GRUB_BACKGROUND=.*|GRUB_BACKGROUND=/boot/grub/larbs-wallpaper.jpg|' "$grub_defaults"
+	else
+		echo 'GRUB_BACKGROUND=/boot/grub/larbs-wallpaper.jpg' >>"$grub_defaults"
+	fi
 fi
 
 systemctl daemon-reload
@@ -79,4 +81,4 @@ systemctl enable ly@tty1.service
 grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=Arch --recheck
 grub-mkconfig -o /boot/grub/grub.cfg
 
-echo "Configured LY with the large Terminus console font and dwm session; regenerated GRUB. Backup: $backup_dir"
+echo "Configured LY with its Gruvbox-blue theme and key hints, large Terminus font with the matching shaded glyph, and dwm session; regenerated GRUB. Backup: $backup_dir"

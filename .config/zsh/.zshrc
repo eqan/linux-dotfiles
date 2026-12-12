@@ -27,6 +27,15 @@ setopt auto_menu
 compinit
 _comp_options+=(globdots)
 
+# Complete compress options and supported image/PDF formats.
+_compress() {
+    _arguments \
+        '(-s --size)-s[Set maximum output size]:size:' \
+        '(-s --size)--size=[Set maximum output size]:size:' \
+        '*:image or PDF file:_files -g "*.(png|PNG|apng|APNG|jpg|JPG|jpeg|JPEG|jpe|JPE|pdf|PDF)"'
+}
+compdef _compress compress
+
 # vi mode
 bindkey -v
 export KEYTIMEOUT=1
@@ -54,6 +63,10 @@ zle-line-init() {
 zle -N zle-line-init
 echo -ne '\e[5 q'
 preexec() { echo -ne '\e[5 q' ;}
+
+# ZDOTDIR points here, so ~/.zprofile is not read. Keep user-installed tools
+# ahead of system binaries in every interactive shell.
+export PATH="$HOME/.local/bin/statusbar:$HOME/.local/bin:$HOME/.local/share/cargo/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin:$PATH"
 
 # Use lf to switch directories and bind it to ctrl-o
 lfcd () {

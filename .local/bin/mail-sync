@@ -94,8 +94,14 @@ run_background_sync() {
 	fi
 }
 
+start_address_index() {
+	command -v mail-address-index >/dev/null 2>&1 || return 0
+	mail-address-index --background || true
+}
+
 if [ "$mode" = --background ]; then
 	run_background_sync
+	start_address_index
 	exit 0
 fi
 
@@ -105,3 +111,5 @@ else
 	echo 'Syncing mail...'
 	mbsync -c "$config" --pull -a
 fi
+
+start_address_index

@@ -4,12 +4,13 @@
 
 case $BLOCK_BUTTON in
 	1) setsid -f camview ;;
-	3) notify-send 'Camera' 'Left click opens the Insta360 viewer.' ;;
+	3) notify-send 'Camera' 'Left click opens the external camera viewer.' ;;
 	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
 esac
 
-for dev in /dev/video0 /dev/video1; do
-	if [ -e "$dev" ] && v4l2-ctl -d "$dev" --all 2>/dev/null | grep -q 'Insta360 Link 2C'; then
+for dev in /dev/video*; do
+	[ -e "$dev" ] || continue
+	if v4l2-ctl -d "$dev" --info 2>/dev/null | grep -qi 'Driver name.*uvcvideo'; then
 		printf '%s\n' "$ICON_CAMERA"
 		exit
 	fi

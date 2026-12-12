@@ -1,0 +1,122 @@
+#!/bin/sh
+
+set -f
+
+path=$1
+width=${2:-40}
+height=${3:-20}
+x=${4:-0}
+y=${5:-0}
+overlay_preview=0
+
+case $width in ''|*[!0-9]*) width=40 ;; esac
+case $height in ''|*[!0-9]*) height=20 ;; esac
+case $x in ''|*[!0-9]*) x=0 ;; esac
+case $y in ''|*[!0-9]*) y=0 ;; esac
+[ "$width" -gt 0 ] || width=1
+[ "$height" -gt 0 ] || height=1
+
+render_image() {
+	if [ -n "${FIFO_UEBERZUG:-}" ] && [ -n "${DISPLAY:-}" ] &&
+		[ -z "${WAYLAND_DISPLAY:-}" ] && [ -n "${UEBERZUG_LAYER_PID:-}" ] &&
+		kill -0 "$UEBERZUG_LAYER_PID" 2>/dev/null; then
+		if python3 - "$FIFO_UEBERZUG" "$1" "$width" "$height" "$x" "$y" <<'PY'
+import json
+import sys
+
+fifo, path, width, height, x, y = sys.argv[1:]
+command = {
+    "action": "add",
+    "identifier": "PREVIEW",
+    "path": path,
+    "x": int(x),
+    "y": int(y),
+    "width": max(1, int(width) - 1),
+    "height": max(1, int(height) - 1),
+    "scaler": "fit_contain",
+}
+with open(fifo, "w", encoding="utf-8") as channel:
+    json.dump(command, channel)
+    channel.write("\n")
+PY
+		then
+			overlay_preview=1
+			return 0
+		fi
+	fi
+	chafa --format=symbols --symbols=block --colors=full \
+		--size="${width}x${height}" --relative=off -- "$1"
+}
+
+file_type=$(file --dereference --brief --mime-type -- "$path" 2>/dev/null) || exit 0
+
+case $file_type in
+	image/*)
+		render_image "$path" || true
+		;;
+	application/pdf)
+		cache_root=${XDG_CACHE_HOME:-"$HOME/.cache"}/lf/previews
+		mkdir -p "$cache_root" || exit 0
+		key=$(stat -Lc '%d-%i-%s-%Y-%Z' -- "$path" 2>/dev/null) || exit 0
+		image="$cache_root/$key.png"
+		if [ ! -s "$image" ]; then
+			temp_prefix="$cache_root/$key.$$"
+			if timeout 8s pdftoppm -f 1 -l 1 -singlefile -scale-to 1000 \
+				-png -- "$path" "$temp_prefix" >/dev/null 2>&1; then
+				mv -f "$temp_prefix.png" "$image" 2>/dev/null || true
+			else
+				rm -f "$temp_prefix.png"
+			fi
+		fi
+		if [ -s "$image" ]; then
+			render_image "$image" || true
+		else
+			pdftotext -f 1 -l 2 -layout -- "$path" - 2>/dev/null | head -n 80 || true
+		fi
+		;;
+	application/vnd.openxmlformats-officedocument.wordprocessingml.document)
+		cache_root=${XDG_CACHE_HOME:-"$HOME/.cache"}/lf/previews
+		mkdir -p "$cache_root" || exit 0
+		key=$(stat -Lc '%d-%i-%s-%Y-%Z' -- "$path" 2>/dev/null) || exit 0
+		text_preview="$cache_root/$key-docx.md"
+		if [ ! -s "$text_preview" ]; then
+			temp_preview="$cache_root/$key-docx-$$.md"
+			if timeout 10s "$HOME/.local/bin/docxy" "$path" --md "$temp_preview" \
+				>/dev/null 2>&1 && [ -s "$temp_preview" ]; then
+				mv -f "$temp_preview" "$text_preview" 2>/dev/null || true
+			else
+				rm -f "$temp_preview"
+			fi
+		fi
+		if [ -s "$text_preview" ]; then
+			bat --plain --color=always --paging=never --terminal-width="$width" -- "$text_preview" || true
+		else
+			printf 'DOCX preview unavailable (conversion failed or timed out).\n'
+		fi
+		;;
+	video/*)
+		cache_root=${XDG_CACHE_HOME:-"$HOME/.cache"}/lf/previews
+		mkdir -p "$cache_root" || exit 0
+		key=$(stat -Lc '%d-%i-%s-%Y-%Z' -- "$path" 2>/dev/null) || exit 0
+		image="$cache_root/$key-video.png"
+		if [ ! -s "$image" ]; then
+			temp_image="$cache_root/$key-video-$$.png"
+			if timeout 8s ffmpegthumbnailer -i "$path" -o "$temp_image" -s 512 \
+				>/dev/null 2>&1; then
+				mv -f "$temp_image" "$image" 2>/dev/null || true
+			else
+				rm -f "$temp_image"
+			fi
+		fi
+		[ ! -s "$image" ] || render_image "$image" || true
+		;;
+	text/*|application/json|application/xml|application/x-yaml)
+		bat --plain --color=always --paging=never --terminal-width="$width" -- "$path" || true
+		;;
+	*)
+		file --dereference --brief -- "$path" 2>/dev/null || true
+		;;
+esac
+
+[ "$overlay_preview" -eq 0 ] || exit 1
+exit 0

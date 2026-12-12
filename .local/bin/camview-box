@@ -1,0 +1,52 @@
+#!/bin/sh
+
+set -eu
+
+dev=${1:-}
+if [ -z "$dev" ]; then
+	# Prefer the known Link 2C name, then any UVC camera, then any video node.
+	for candidate in /dev/video*; do
+		[ -e "$candidate" ] || continue
+		if v4l2-ctl -d "$candidate" --all 2>/dev/null | grep -qi 'Insta360 Link 2C'; then
+			dev=$candidate
+			break
+		fi
+	done
+	if [ -z "$dev" ]; then
+		for candidate in /dev/video*; do
+			[ -e "$candidate" ] || continue
+			if v4l2-ctl -d "$candidate" --info 2>/dev/null | grep -qi 'Driver name.*uvcvideo'; then
+				dev=$candidate
+				break
+			fi
+		done
+	fi
+	if [ -z "$dev" ]; then
+		for candidate in /dev/video*; do
+			if [ -e "$candidate" ]; then dev=$candidate; break; fi
+		done
+	fi
+fi
+dev=${dev:-/dev/video0}
+
+[ -e "$dev" ] || {
+	notify-send 'Camera' "Camera device not found: $dev" 2>/dev/null || true
+	exit 1
+}
+
+window=$(xdotool search --name '^Camera Box$' 2>/dev/null | sed -n '1p' || true)
+if [ -n "$window" ]; then
+	xdotool windowclose "$window" 2>/dev/null || true
+	exit 0
+fi
+
+v4l2-ctl -d "$dev" --set-ctrl=focus_automatic_continuous=1,contrast=55,saturation=55,sharpness=60 >/dev/null 2>&1 || true
+v4l2-ctl -d "$dev" --set-fmt-video=width=3840,height=2160,pixelformat=MJPG >/dev/null 2>&1 || true
+v4l2-ctl -d "$dev" --set-parm=30 >/dev/null 2>&1 || true
+
+exec mpv --no-osc --no-input-default-bindings --profile=low-latency \
+	--title='Camera Box' --force-media-title='Camera Box' --x11-name=camview-box \
+	--geometry=640x360-20-50 \
+	--demuxer-lavf-format=video4linux2 \
+	--demuxer-lavf-o=video_size=3840x2160,framerate=30,input_format=mjpeg \
+	"$dev"

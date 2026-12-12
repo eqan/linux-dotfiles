@@ -1,0 +1,25 @@
+#!/bin/sh
+
+command -v transmission-daemon >/dev/null 2>&1 || {
+	echo 'transmission-daemon is not installed.' >&2
+	exit 127
+}
+
+if pidof transmission-daemon >/dev/null 2>&1; then
+	action='Stop'
+else
+	action='Start'
+fi
+
+choice=$(printf 'No\nYes' | dmenu -i -p "$action Transmission daemon?") || exit 0
+[ "$choice" = Yes ] || exit 0
+
+if [ "$action" = Start ]; then
+	transmission-daemon || exit 1
+	notify-send 'Transmission' 'Daemon started.'
+else
+	killall transmission-daemon || exit 1
+	notify-send 'Transmission' 'Daemon stopped.'
+fi
+
+pkill -RTMIN+7 "${STATUSBAR:-dwmblocks}" 2>/dev/null || true

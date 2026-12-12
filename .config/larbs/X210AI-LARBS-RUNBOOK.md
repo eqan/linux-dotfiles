@@ -1,30 +1,46 @@
-# X210Ai LARBS installation runbook
+# X210Ai desktop installation runbook
 
-This is the machine-specific layer around LARBS. LARBS provides the user
-configuration and suckless source tree; this directory handles the hardware
-and boot assumptions that LARBS cannot safely infer.
+This runbook describes the machine-specific setup for
+`eqan/linux-dotfiles`. The repository owns its bootstrap, dotfiles, desktop
+scripts, and suckless source trees. It does not fetch or execute Luke Smith's
+LARBS installer; LARBS is the configuration lineage only.
 
-## Before installing
+The bootstrap targets Arch Linux, the X210Ai, desktop account `e`, an ext4
+root filesystem, and an EFI System Partition mounted at `/boot/efi`.
 
-Run the read-only check as user `e`:
+## Fresh installation
+
+Run the bootstrap as the desktop user:
 
 ```sh
+git clone https://github.com/eqan/linux-dotfiles.git
+cd linux-dotfiles
+./bootstrap.sh
+```
+
+It installs the full desktop package set and selected AUR applications, copies
+the repository's configuration and helpers, and builds dwm, dmenu, st,
+dwmblocks, and the native C clipboard. It also installs Zen, Cursor, document
+preview support, and the local Glues binary. AnyDesk and MPD remain installed
+for on-demand use and are disabled at startup.
+
+The installer configures system services and the X210Ai recovery path. The
+root-owned login and boot changes remain a separate step. After confirming
+that `/boot/efi` is mounted, run:
+
+```sh
+sudo ~/.config/larbs/install-system-boot
 ~/.config/larbs/preflight-x210ai
 ```
 
-The root filesystem must remain on the large ext4 partition. Mount the small
-FAT32 EFI System Partition at `/boot/efi`; do not put `/boot` on it because
-this machine does not have enough EFI space for Arch kernels and initramfs.
-
-The account created by LARBS uses `wheel`/`users` as its groups. Use
-`chown e:` rather than `chown e:e`.
+The preflight is read-only. Resolve any warnings before rebooting.
 
 ## Graphics and high DPI
 
 Use the kernel `modesetting` Xorg driver on this X210Ai. The legacy
 `xf86-video-intel` driver caused rendering allocation failures and gray or
-blank X sessions on this installation. Removing it is an explicit admin
-decision, not an automatic preflight action.
+blank X sessions on this installation. The bootstrap does not install that
+driver.
 
 The panel is native `2560x1600` at 165 Hz. Keep the native mode and use
 `Xft.dpi: 186` in `~/.config/x11/xresources`. Rebuild the local copies of
@@ -34,47 +50,66 @@ dwm, dmenu, st, and dwmblocks after changing their source `config.h` files:
 ~/.config/larbs/build-suckless
 ```
 
+The desktop remains uncomposited because compositing previously caused Intel
+Xorg rendering failures on this machine.
+
 ## Boot and login
 
-The root-owned installer is deliberately separate from LARBS:
+Bootstrap applies the stock 16×32 Terminus console font and a Ly palette that
+preserves the Gruvbox-blue UI colors while quantizing the black-hole animation
+to a restrained blue-black, plum, copper, amber, cream, and ivory range. The
+login panel has wider padding, concise uppercase labels, and is centered. Ly's
+clock, brightness, and battery share the top-right line. Power, password, and
+brightness shortcuts share one compact row at the bottom. The oversized
+stippled clock is disabled. Ly
+uses indexed colors, and a 16-color animation sits at the lower right with a
+four-cell right inset. The status rail shows battery and brightness, and the
+corner menu shows power, reboot, and password shortcuts. The root-owned
+installer uses upstream Ly 1.5.0 for its corner layout, preferring the pinned
+binary from this repository's `ly-v1.5.0` release and falling back to a local
+source build if that asset is unavailable. It configures Ly on tty1,
+installs the dwm X session, sets the Terminus console font, enables
+Windows detection, and regenerates GRUB:
 
 ```sh
 sudo ~/.config/larbs/install-system-boot
 ```
 
-It configures LY on tty1 with the large Terminus console font, the `dwm` X
-session, the LARBS wallpaper, GRUB graphics, the Arch EFI entry, and regenerates
-`grub.cfg`. It backs
-up files it changes under `/var/backups/larbs-x210ai/`.
+To apply the Ly theme immediately without changing GRUB, run:
 
-To repair or apply just the 16×32 LY console font without changing bootloader
-settings, run:
+```sh
+sudo ~/.config/larbs/install-ly-upstream --restart
+```
+
+This restarts tty1 and ends the current graphical session. The Arch package
+files remain intact; the upstream binary is installed under `/usr/local` and
+selected through a systemd drop-in.
+
+It backs up files it changes under `/var/backups/larbs-x210ai/`. Mount the
+FAT32 EFI System Partition at `/boot/efi`; do not put `/boot` on it because
+this machine does not have enough EFI space for Arch kernels and initramfs.
+The personal GRUB wallpaper is optional and is skipped when absent from a clean
+clone. Without that file the installer leaves GRUB's current background
+setting alone.
+
+To apply only the stock 16×32 LY console font without
+changing bootloader settings, run:
 
 ```sh
 sudo ~/.config/larbs/set-console-font
 ```
 
-After the base LARBS dotfiles are installed, apply the desktop additions with:
+After bootstrap, log out and back in so graphical applications and portal
+services share the systemd user D-Bus. Restart dwm or log in again to activate
+changed keybindings. `Super+R` opens LF in a dedicated terminal. LF opens PDFs,
+images, and media synchronously in Zathura, nsxiv, and MPV. dwm detects LF in
+the viewer process ancestry, hides the originating terminal, and restores it
+when the viewer closes. Zathura opened elsewhere remains a separate window.
 
-```sh
-~/.config/larbs/bootstrap-x210ai
-```
-
-This installs the Bluetooth, PipeWire, power-profile, camera, 4K viewer,
-status-bar, terminal file chooser, and system update recovery requirements. It installs `linux-lts`
-as a GRUB fallback, configures Timeshift snapshots before pacman transactions,
-and retains three cached versions of each package. Browser upload/download dialogs use
-`xdg-desktop-portal-termfilechooser` to open `lf` in a floating `st` window;
-directory-open requests use the `file.desktop` handler. The bootstrap also
-enables Bluetooth and trusted-device auto-connect, verifies helper scripts,
-rebuilds dwm/dmenu/st/dwmblocks, restarts dwmblocks, and refreshes clipboard
-history when run inside X. Log out and back in after changing session startup
-so graphical apps and portal services share the systemd user D-Bus.
-
-The bootstrap installs `zen-browser-bin` through `yay`, configures it as the
-default LARBS browser, and does not delete any old browser profile data.
-Zen’s package policy is retained; browser updates are handled by pacman/yay.
-
+The termfilechooser portal handles browser upload and download dialogs by
+opening LF in a floating st window. Directory-open requests use the
+`file.desktop` handler. Zen is the configured default browser; its package
+updates are managed by yay, and existing browser profile data is preserved.
 ## System updates and recovery
 
 Use `arch-update` from the regular account for routine updates. It pauses for
@@ -85,11 +120,13 @@ unattended package updater is enabled. See the ArchWiki's [maintenance]
 instructions and [partial-upgrade policy].
 
 After setup, the pacman pre-transaction hook creates a Timeshift rsync snapshot
-and cancels the transaction if the snapshot cannot be made. Scheduled daily and weekly
-snapshots have bounded retention. A post-transaction hook keeps the three
-newest cached archives per package, and GRUB offers `linux-lts` as a fallback
-kernel. After upgrading, inspect `.pacnew` files and reboot after kernel
-updates.
+and cancels the transaction if the snapshot cannot be made. A daily pruning
+timer removes snapshots older than 14 days while preserving the four newest
+overall. The timer runs daily at 03:30. Preview cleanup with
+`~/.config/larbs/timeshift-prune --dry-run`. A post-transaction hook keeps the
+three newest package archives in the cache, and GRUB offers `linux-lts` as a
+fallback kernel. After upgrading,
+inspect `.pacnew` files and reboot after kernel updates.
 
 For a bad kernel, select the LTS kernel in GRUB. To restore a previous system
 snapshot, use `sudo timeshift --list` and `sudo timeshift --restore` from a
@@ -139,9 +176,9 @@ The former guide/tutorial bindings have been replaced by this catalog.
 
 The custom clipboard uses an event-driven C/XFixes backend with SQLite storage,
 modeled after Ditto and clipmenu. Use `Ctrl+Shift+H` for the searchable overlay.
-The search field is focused on open. The picker closes when focus leaves it or
-a dwm shortcut is used. Type to search; use `Ctrl+Space` to switch to Vim
-navigation (`j`/`k`, `gg`, `G`, `Ctrl+d`/`Ctrl+u`) and `i` to return to search.
+It opens in Vim navigation: use `j`/`k`, `gg`, `G`, and `Ctrl+d`/`Ctrl+u`.
+Press `i` to search; `Ctrl+Space` toggles modes. The picker closes when focus
+leaves it or a dwm shortcut is used.
 Enter restores the selected item to the focused application; Escape closes the
 picker. It keeps up to 300 deduplicated entries while preserving MIME types.
 
@@ -160,16 +197,19 @@ available.
 After restoring the dotfiles, rebuild the suckless programs with
 `~/.config/larbs/build-suckless`, then restart dwm or log in again.
 
-## Insta360 Link 2C
+## External 4K camera
 
-The Link 2C is detected as a standard UVC camera at `/dev/video0`. `Mod+F11`
-opens `.local/bin/camview`, which requests 3840x2160 at 30 fps and applies the
-available Linux UVC controls for autofocus, contrast, saturation, and
-sharpness. The camera exposes 4K MJPEG and H.264 modes directly.
+`Mod+F11` opens `.local/bin/camview`, a low-latency full-size viewer for the
+external UVC camera. `Mod+Shift+C` toggles `.local/bin/camview-box`, a 640x360
+floating preview at the bottom-right that stays visible across workspaces;
+press the shortcut again to close it. The 3840x2160 MJPEG feed is scaled to fit
+the compact overlay.
 
-The `` camera icon appears in the dwm bar whenever the camera is detected;
-clicking it opens the 4K viewer. The status block checks both `/dev/video0`
-and `/dev/video1`.
+Both launchers prefer an Insta360 Link 2C when detected, then select a UVC
+camera, and finally fall back to the first `/dev/video*` node. This supports
+external cameras that enumerate at a different node number and does not assume
+the X210Ai has a built-in camera. The `` bar icon appears when a UVC camera is
+available; clicking it opens the full viewer.
 
 Insta360-specific HDR, AI framing/tracking, gesture control, and Virtual
 Camera effects require the Insta360 Link Controller; Insta360 does not provide

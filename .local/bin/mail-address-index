@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""Build a small NeoMutt contact cache from Maildir headers only."""
+
+from __future__ import annotations
+
+import email.message
+import email.parser
+import email.policy
+import email.utils
+import fcntl
+import hashlib
+import os
+import re
+import sqlite3
+import stat
+import subprocess
+import sys
+import time
+import unicodedata
+import uuid
+from pathlib import Path
+
+MAX_HEADER_BYTES = 256 * 1024
+BATCH_SIZE = 500
+IGNORED_FOLDERS = {
+    "all mail", "bin", "clutter", "deleted", "deleted messages", "draft",
+    "drafts", "important", "junk", "spam", "starred", "trash", "unwanted",
+}
+AUTOMATED_LOCAL = re.compile(
+    r"^(?:no[._+-]?reply|noreply|do[._+-]?not[._+-]?reply|donotreply|"
+    r"mailer[._+-]?daemon|postmaster|bounce(?:s)?|auto(?:matic)?[._+-]?reply|"
+    r"notification(?:s)?|newsletter(?:s)?|robot|daemon|alerts?)(?:$|[+._-])",
+    re.IGNORECASE,
+)
+AUTOMATED_NAME = re.compile(
+    r"\b(?:do not reply|no[- ]?reply|automated message|automatic response|"
+    r"newsletter|mailing list|notifications?)\b",
+    re.IGNORECASE,
+)
+MAILDIR_FLAGS = re.compile(r":2,[A-Za-z]*$")
+ALIAS_ADDRESS = re.compile(r"^[A-Za-z0-9.!#%&'*+/=?^_{}~-]+@[A-Za-z0-9.-]+$")
+
+
+def paths() -> tuple[Path, Path, Path]:
+    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+    state_home = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+    return (data_home / "mail", data_home / "neomutt" / "contacts.sqlite",
+            state_home / "neomutt" / "address-index.lock")
+
+
+def alias_file_path() -> Path:
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    return config_home / "mutt" / "contacts.muttrc"
+
+
+def contact_alias_key(name: str, address: str) -> str:
+    source = name or address.split("@", 1)[0]
+    normalized = unicodedata.normalize("NFKD", source).encode("ascii", "ignore").decode()
+    words = re.findall(r"[a-z0-9]+", normalized.casefold())
+    prefix = words[0] if words else "contact"
+    suffix = hashlib.sha256(address.casefold().encode()).hexdigest()[:8]
+    return f"{prefix[:32]}_{suffix}"
+
+
+def quote_mutt_string(value: str) -> str:
+    """Quote a display name as a safe UTF-8 NeoMutt config string."""
+    value = "".join(
+        " " if char.isspace() or unicodedata.category(char) == "Cc" else char
+        for char in value[:160]
+    )
+    value = " ".join(value.split())
+    value = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{value}"'
+
+
+def write_contact_aliases(db: sqlite3.Connection) -> int:
+    """Export safe NeoMutt aliases from the header-only contact cache."""
+    rows = db.execute(
+        "SELECT address,name FROM contacts "
+        "ORDER BY communications DESC,last_seen DESC,name COLLATE NOCASE,address"
+    ).fetchall()
+    aliases: list[str] = ["# Generated from the header-only NeoMutt contact cache."]
+    seen: set[str] = set()
+    for address, name in rows:
+        address = address.strip()
+        if not ALIAS_ADDRESS.fullmatch(address):
+            continue
+        # Keep real UTF-8 names readable in NeoMutt's live address suggestions.
+        # RFC 2047 words are displayed literally by alias completion.
+        display_name = quote_mutt_string(name) if name else ""
+        display = f"{display_name} " if display_name else ""
+        keys = [contact_alias_key(name, address), address.casefold()]
+        for key in dict.fromkeys(keys):
+            if key in seen:
+                continue
+            seen.add(key)
+            aliases.append(f"alias {key} {display}<{address}>")
+
+    # Keep this account's own address reachable in To/Cc/Bcc without adding it
+    # to the contact index. This is useful when sending test messages to self.
+    for address in sorted(own_addresses()):
+        if not ALIAS_ADDRESS.fullmatch(address) or address in seen:
+            continue
+        seen.add(address)
+        aliases.append(f"alias {address} <{address}>")
+
+    destination = alias_file_path()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(f".{destination.name}.{os.getpid()}.tmp")
+    temporary.write_text("\n".join(aliases) + "\n", encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, destination)
+    return len(seen)
+
+
+def open_db() -> sqlite3.Connection:
+    _mail_root, db_path, _lock_path = paths()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(db_path, timeout=3.0)
+    db.execute("PRAGMA busy_timeout=3000")
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA synchronous=NORMAL")
+    db.execute("PRAGMA foreign_keys=ON")
+    db.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS messages (
+            path TEXT PRIMARY KEY, mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL,
+            msg_key TEXT NOT NULL, seen INTEGER NOT NULL, virtual INTEGER NOT NULL DEFAULT 0
+        ) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS addresses (
+            path TEXT NOT NULL REFERENCES messages(path) ON DELETE CASCADE,
+            address TEXT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL,
+            PRIMARY KEY(path, address, role)
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS addresses_by_address ON addresses(address);
+        CREATE TABLE IF NOT EXISTS outgoing (
+            msg_key TEXT NOT NULL, address TEXT NOT NULL, name TEXT NOT NULL,
+            seen INTEGER NOT NULL, PRIMARY KEY(msg_key, address)
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS outgoing_by_address ON outgoing(address);
+        CREATE TABLE IF NOT EXISTS contacts (
+            address TEXT PRIMARY KEY, name TEXT NOT NULL, communications INTEGER NOT NULL,
+            last_seen INTEGER NOT NULL, search TEXT NOT NULL
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS contacts_by_search ON contacts(search);
+        """
+    )
+    return db
+
+
+def own_addresses() -> set[str]:
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+    mutt_dir = config_home / "mutt"
+    config_files = [mutt_dir / "muttrc", *sorted((mutt_dir / "accounts").glob("*.muttrc"))]
+    result: set[str] = set()
+    from_setting = re.compile(r"^\s*set\s+from\s*=\s*[\"']?(.*?)[\"']?\s*$", re.I)
+    for config_file in config_files:
+        try:
+            lines = config_file.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            match = from_setting.match(line)
+            if match:
+                value = match.group(1).replace("\\\"", '"')
+                for _name, address in email.utils.getaddresses([value]):
+                    if "@" in address:
+                        result.add(address.strip().casefold())
+    return result
+
+
+def accepted_address(address: str, name: str, own: set[str]) -> tuple[str, str] | None:
+    address = " ".join(address.split()).strip().strip("<>")
+    name = " ".join(name.split())
+    if not address or "@" not in address or any(ch in address for ch in "\r\n\t"):
+        return None
+    folded = address.casefold()
+    local = folded.split("@", 1)[0]
+    if folded in own or AUTOMATED_LOCAL.match(local) or AUTOMATED_NAME.search(name):
+        return None
+    return folded, name
+
+
+def parse_headers(raw: bytes) -> email.message.Message:
+    return email.parser.BytesHeaderParser(policy=email.policy.default).parsebytes(raw)
+
+
+def header_block(stream) -> bytes:
+    collected = bytearray()
+    while len(collected) < MAX_HEADER_BYTES:
+        line = stream.readline(min(8192, MAX_HEADER_BYTES - len(collected)))
+        if not line or line in (b"\n", b"\r\n"):
+            break
+        collected.extend(line)
+    return bytes(collected)
+
+
+def extract_addresses(headers, own: set[str]) -> list[tuple[str, str, str]]:
+    found: dict[tuple[str, str], str] = {}
+    for field, role in (("From", "sender"), ("Sender", "sender"),
+                        ("Reply-To", "sender"), ("To", "recipient"),
+                        ("Cc", "recipient"), ("Bcc", "recipient")):
+        values = headers.get_all(field, [])
+        for name, address in email.utils.getaddresses([str(value) for value in values]):
+            accepted = accepted_address(address, name, own)
+            if accepted is None:
+                continue
+            folded, clean_name = accepted
+            key = (folded, role)
+            if key not in found or (not found[key] and clean_name):
+                found[key] = clean_name
+    return [(address, name, role) for (address, role), name in found.items()]
+
+
+def message_key(headers, fallback: str) -> str:
+    value = str(headers.get("Message-ID", "")).strip().strip("<>").casefold()
+    return value or "path:" + fallback
+
+
+def iter_maildir_files(mail_root: Path):
+    for directory, subdirs, filenames in os.walk(mail_root, topdown=True, followlinks=False):
+        current = Path(directory)
+        relative_parts = current.relative_to(mail_root).parts
+        if any(part.casefold() in IGNORED_FOLDERS for part in relative_parts):
+            subdirs[:] = []
+            continue
+        subdirs[:] = [part for part in subdirs if not part.startswith(".")
+                      and part.casefold() not in IGNORED_FOLDERS
+                      and part.casefold() != "tmp"]
+        if current.name not in ("cur", "new"):
+            continue
+        subdirs[:] = []
+        mailbox = current.parent.relative_to(mail_root)
+        for filename in filenames:
+            if filename.startswith("."):
+                continue
+            full_path = current / filename
+            try:
+                file_stat = full_path.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if not stat.S_ISREG(file_stat.st_mode) or not file_stat.st_size:
+                continue
+            canonical_name = MAILDIR_FLAGS.sub("", filename)
+            yield (full_path, (mailbox / canonical_name).as_posix(),
+                   file_stat.st_mtime_ns, file_stat.st_size)
+
+
+def refresh_contacts(db: sqlite3.Connection) -> None:
+    rows = db.execute(
+        """
+        WITH interactions AS (
+            SELECT a.address, a.name, m.msg_key, m.seen
+              FROM addresses AS a JOIN messages AS m USING(path)
+            UNION ALL
+            SELECT address, name, msg_key, seen FROM outgoing
+        ),
+        counts AS (
+            SELECT address, COUNT(DISTINCT msg_key) AS communications, MAX(seen) AS last_seen
+              FROM interactions GROUP BY address
+        ),
+        names AS (
+            SELECT address, name,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY address ORDER BY COUNT(DISTINCT msg_key) DESC,
+                       length(name) DESC, name COLLATE NOCASE
+                   ) AS rank
+              FROM interactions WHERE name <> '' GROUP BY address, name
+        )
+        SELECT counts.address, COALESCE(names.name, ''),
+               counts.communications, counts.last_seen
+          FROM counts LEFT JOIN names ON names.address=counts.address AND names.rank=1
+        """
+    ).fetchall()
+    with db:
+        db.execute("DELETE FROM contacts")
+        db.executemany(
+            "INSERT INTO contacts(address,name,communications,last_seen,search) VALUES(?,?,?,?,?)",
+            [(address, name, count, last_seen, (address + " " + name).casefold())
+             for address, name, count, last_seen in rows],
+        )
+
+
+def _write_message_batch(db: sqlite3.Connection, batch: list[tuple]) -> None:
+    with db:
+        for path, mtime_ns, size, key, seen, address_rows in batch:
+            db.execute(
+                """INSERT INTO messages(path,mtime_ns,size,msg_key,seen,virtual)
+                   VALUES(?,?,?,?,?,0)
+                   ON CONFLICT(path) DO UPDATE SET mtime_ns=excluded.mtime_ns,
+                       size=excluded.size,msg_key=excluded.msg_key,seen=excluded.seen,virtual=0""",
+                (path, mtime_ns, size, key, seen),
+            )
+            db.execute("DELETE FROM addresses WHERE path=?", (path,))
+            db.executemany(
+                "INSERT OR IGNORE INTO addresses(path,address,name,role) VALUES(?,?,?,?)",
+                [(path, address, name, role) for address, name, role in address_rows],
+            )
+
+
+def run_index() -> int:
+    mail_root, _db_path, lock_path = paths()
+    if not mail_root.is_dir():
+        print("No local Maildir found; contact index was not changed.")
+        return 0
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0
+        if subprocess.run(["pgrep", "-x", "mbsync"], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, check=False).returncode == 0:
+            print("Mail sync is still running; the next sync will refresh contacts.")
+            return 0
+        os.nice(19)
+        db = open_db()
+        existing = {path: (mtime_ns, size) for path, mtime_ns, size in db.execute(
+            "SELECT path,mtime_ns,size FROM messages WHERE virtual=0")}
+        db.execute("CREATE TEMP TABLE IF NOT EXISTS seen_paths(path TEXT PRIMARY KEY) WITHOUT ROWID")
+        db.execute("DELETE FROM seen_paths")
+        own = own_addresses()
+        seen_batch: list[tuple[str]] = []
+        message_batch: list[tuple] = []
+        parsed = unchanged = 0
+        for full_path, identity, mtime_ns, size in iter_maildir_files(mail_root):
+            seen_batch.append((identity,))
+            if existing.get(identity) == (mtime_ns, size):
+                unchanged += 1
+            else:
+                try:
+                    with full_path.open("rb") as message_file:
+                        headers = parse_headers(header_block(message_file))
+                except (OSError, ValueError, UnicodeError):
+                    headers = email.message.Message()
+                message_batch.append((identity, mtime_ns, size,
+                                      message_key(headers, identity), int(time.time()),
+                                      extract_addresses(headers, own)))
+                parsed += 1
+            if len(message_batch) >= BATCH_SIZE:
+                _write_message_batch(db, message_batch)
+                message_batch.clear()
+            if len(seen_batch) >= BATCH_SIZE:
+                with db:
+                    db.executemany("INSERT OR IGNORE INTO seen_paths VALUES(?)", seen_batch)
+                seen_batch.clear()
+        if message_batch:
+            _write_message_batch(db, message_batch)
+        if seen_batch:
+            with db:
+                db.executemany("INSERT OR IGNORE INTO seen_paths VALUES(?)", seen_batch)
+        with db:
+            db.execute("DELETE FROM messages WHERE virtual=0 AND path NOT IN (SELECT path FROM seen_paths)")
+        refresh_contacts(db)
+        alias_count = write_contact_aliases(db)
+        total_messages = db.execute("SELECT COUNT(*) FROM messages WHERE virtual=0").fetchone()[0]
+        total_contacts = db.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
+        db.close()
+        print(f"Contact cache refreshed: {total_contacts} eligible contacts from "
+              f"{total_messages} Maildir headers ({parsed} changed, {unchanged} unchanged); "
+              f"{alias_count} NeoMutt aliases refreshed; message bodies were not read or stored.")
+    return 0
+
+
+def record_sent() -> int:
+    headers = parse_headers(header_block(sys.stdin.buffer))
+    own = own_addresses()
+    recipients = [row for row in extract_addresses(headers, own) if row[2] == "recipient"]
+    if not recipients:
+        return 0
+    key = message_key(headers, "sent:" + str(uuid.uuid4()))
+    now = int(time.time())
+    db = open_db()
+    with db:
+        for address, name, _role in recipients:
+            cursor = db.execute(
+                "INSERT OR IGNORE INTO outgoing(msg_key,address,name,seen) VALUES(?,?,?,?)",
+                (key, address, name, now),
+            )
+            if cursor.rowcount:
+                db.execute(
+                    """INSERT INTO contacts(address,name,communications,last_seen,search)
+                       VALUES(?,?,1,?,?)
+                       ON CONFLICT(address) DO UPDATE SET
+                         name=CASE WHEN excluded.name<>'' THEN excluded.name ELSE contacts.name END,
+                         communications=contacts.communications+1,
+                         last_seen=MAX(contacts.last_seen,excluded.last_seen),search=excluded.search""",
+                    (address, name, now, (address + " " + name).casefold()),
+                )
+    write_contact_aliases(db)
+    db.close()
+    return 0
+
+
+def export_aliases() -> int:
+    db = open_db()
+    count = write_contact_aliases(db)
+    db.close()
+    print(f"Refreshed {count} NeoMutt contact aliases.")
+    return 0
+
+
+def schedule_index(delay: int = 0) -> int:
+    script = str(Path(__file__).resolve())
+    log_dir = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "neomutt"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log = (log_dir / "address-index.log").open("ab")
+    command = ["ionice", "-c", "3", "nice", "-n", "19", sys.executable, script, "--run"]
+    if delay:
+        command = ["sh", "-c", 'sleep "$1"; shift; exec "$@"',
+                   "mail-address-index", str(delay), *command]
+    subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                     start_new_session=True, close_fds=True)
+    return 0
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if args == ["--run"]:
+        return run_index()
+    if args == ["--background"]:
+        return schedule_index()
+    if args == ["--background-after-send"]:
+        return schedule_index(3)
+    if args == ["--record-sent"]:
+        return record_sent()
+    if args == ["--write-aliases"]:
+        return export_aliases()
+    print(f"Usage: {Path(sys.argv[0]).name} --background|--run|--record-sent|--write-aliases", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

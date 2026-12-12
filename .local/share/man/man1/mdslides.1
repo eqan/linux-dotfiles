@@ -1,0 +1,161 @@
+.TH MDSLIDES 1 "December 2026" "mdslides" "User Commands"
+.SH NAME
+mdslides \- convert Markdown files into styled slide-per-page PDFs
+.SH SYNOPSIS
+.B mdslides
+[\fIOPTIONS\fR] \fIFILE.md\fR [\fIFILE.md ...\fR]
+.SH DESCRIPTION
+.B mdslides
+turns ordinary Markdown into a polished PDF presentation. It uses Chromium to
+lay out one slide per PDF page and supports headings, lists, tables, links,
+images, blockquotes, fenced code, and Mermaid diagrams.
+.PP
+The default is a 16:9 slide with the existing pitch deck's navy, blue, teal,
+and gold palette. Without a title or level-one heading, the input filename is
+used as the cover title. Relative Markdown image paths are resolved from the
+input file's directory.
+.PP
+By default, output is written beside each input with a \fB.pdf\fR extension.
+An explicitly requested output is written atomically, replacing an existing
+file only after Chromium successfully creates the new PDF.
+.SH OPTIONS
+.TP
+.B -o, --output FILE
+Write to \fIFILE\fR instead of the input's sibling PDF. This option accepts
+exactly one Markdown input.
+.TP
+.BI --theme " NAME"
+Choose \fBpitch\fR, \fBforest\fR, \fBviolet\fR, or \fBpaper\fR. The default is
+\fBpitch\fR; YAML front matter can also set \fBtheme\fR.
+.TP
+.BI --primary-color " COLOR"
+Override the primary theme color. Accepts three- or six-digit hexadecimal
+colors, such as \fB#27a\fR or \fB#2277aa\fR. Also available:
+\fB--secondary-color\fR, \fB--accent-color\fR,
+\fB--background-color\fR, and \fB--text-color\fR.
+.TP
+.BI --profile-image " [PATH]"
+Add a profile image to the cover. With no path, use the portrait bundled with
+the standalone mdslides utility. A relative path is resolved from the current
+directory, or from the Markdown file's directory if it exists there. A
+\fBprofile_image\fR front-matter value can set the same option.
+.TP
+.B --no-profile-image
+Suppress the cover profile image, including one selected by front matter.
+.TP
+.BI --title " TEXT"
+Set or replace the cover title. By default, use the front-matter title, the
+first level-one heading, or the input filename, in that order.
+.TP
+.BI --subtitle " TEXT"
+Add a cover subtitle.
+.TP
+.BI --author " TEXT"
+Set the cover author. A front-matter author is used by default. When an author
+is present and no image choice is made, the bundled portrait is selected
+automatically if available.
+.TP
+.B --no-author
+Omit the cover author.
+.TP
+.BI --footer " TEXT"
+Print a short footer on every slide. Front matter can also set \fBfooter\fR.
+.TP
+.BI --page-size " SIZE"
+Choose \fB16:9\fR, \fB4:3\fR, \fBA4\fR, or \fBletter\fR. Default: \fB16:9\fR.
+.TP
+.BI --split " MODE"
+Choose how Markdown becomes slides: \fBauto\fR, \fBseparator\fR, \fBh1\fR,
+\fBh2\fR, \fBh3\fR, \fBblocks\fR, or \fBnone\fR. Default: \fBauto\fR.
+.RS
+.PP
+\fBauto\fR prioritizes explicit \fB---\fR separators outside code fences,
+then uses level-two headings when both level-one and level-two headings exist,
+then repeated level-one, level-two, or level-three headings. Otherwise it
+groups Markdown blocks into slides.
+.PP
+\fBseparator\fR splits on a line containing only \fB---\fR. Heading modes start
+a new slide at each heading of the selected level. \fBblocks\fR groups blank
+line-separated Markdown blocks; \fB--blocks-per-slide\fR controls group size.
+\fBnone\fR keeps the whole document on one slide.
+.RE
+.TP
+.BI --blocks-per-slide " COUNT"
+Number of blocks per slide in \fBblocks\fR mode. Default: \fB3\fR.
+.TP
+.BI --font-family " CSS-STACK"
+Set the CSS font-family stack. Default: \fBInter, "Segoe UI", Arial, sans-serif\fR.
+.TP
+.BI --font-size " PIXELS"
+Set body text size from 8 through 36 CSS pixels. Default: \fB15\fR.
+.TP
+.BI --mermaid " MODE"
+Choose \fBrender\fR (default) to draw Mermaid diagrams as images or \fBcode\fR
+to show their source. Rendering requires Mermaid CLI (\fBmmdc\fR), or \fBbun\fR
+or \fBnpx\fR so the renderer can invoke it.
+.TP
+.BI --diagram-scale " SCALE"
+Mermaid output scale: \fB1\fR, \fB2\fR, or \fB3\fR. Default: \fB2\fR.
+.TP
+.B --no-page-numbers
+Hide the slide numbers.
+.TP
+.B --open
+Open the finished PDF after rendering. On Linux, Zathura is preferred, with
+\fBxdg-open\fR as a fallback. This option accepts one input at a time.
+.TP
+.B -h, --help
+Show the complete command-line help.
+.SH FRONT MATTER
+Optional YAML front matter can set \fBtitle\fR, \fBsubtitle\fR, \fBauthor\fR,
+\fBtheme\fR, \fBpage_size\fR, \fBsplit\fR, \fBfooter\fR, \fBprofile_image\fR,
+\fBprimary_color\fR, \fBsecondary_color\fR, \fBaccent_color\fR,
+\fBbackground_color\fR, and \fBtext_color\fR. Command-line options take
+precedence over front matter.
+.SH REQUIREMENTS
+Python 3 and Chromium, Google Chrome, or Microsoft Edge are required. Markdown
+is parsed with \fBlowdown\fR when available; otherwise install
+\fBmarkdown-it-py\fR (included in this repository's Python requirements).
+Mermaid CLI is needed only for Mermaid diagrams rendered as images.
+.SH EXAMPLES
+.TP
+Render a Markdown file using automatic slide splitting:
+.B mdslides notes.md
+.TP
+Split a report at level-two headings, use the pitch palette, and open the PDF:
+.B mdslides report.md --split h2 --theme pitch --open
+.TP
+Add the bundled cover portrait and remove slide numbers:
+.B mdslides deck.md --profile-image --no-page-numbers
+.TP
+Use a custom image and override the main color:
+.B mdslides deck.md --profile-image ./portrait.png --primary-color '#2468a0'
+.TP
+Create a 4:3 PDF without a profile image:
+.B mdslides notes.md --page-size 4:3 --no-profile-image
+.TP
+Render Mermaid source without requiring Mermaid CLI:
+.B mdslides architecture.md --mermaid code
+.TP
+Render several inputs to sibling PDFs:
+.B mdslides intro.md plan.md results.md
+.SH FILES
+.TP
+.I ~/.local/share/mdslides/render.py
+Renderer used by the shell launcher.
+.TP
+.I ~/.local/share/mdslides/profile.png
+Bundled profile image used when requested or selected by front matter.
+.TP
+.I ~/.local/share/doc/mdslides/examples/mdslides-showcase.md
+Example source covering common Markdown features.
+.TP
+.I ~/.local/share/doc/mdslides/examples/mdslides-showcase.pdf
+Compiled example presentation.
+.TP
+.I ~/.local/share/doc/mdslides/README.md
+Quick reference and troubleshooting notes.
+.SH SEE ALSO
+.BR chromium (1),
+.BR lowdown (1),
+.BR zathura (1)

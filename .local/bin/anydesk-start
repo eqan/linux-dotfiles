@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+
+sudo systemctl start anydesk.service
+exec /usr/bin/anydesk "$@"

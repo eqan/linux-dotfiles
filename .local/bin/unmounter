@@ -1,0 +1,43 @@
+#!/bin/sh
+
+set -eu
+
+mounteddroids=$(awk '/simple-mtpfs/ {print "📱" $2}' /etc/mtab)
+lsblkoutput=$(lsblk -nrpo 'name,type,size,mountpoint')
+mounteddrives=$(printf '%s\n' "$lsblkoutput" |
+	awk '($2 == "part" || $2 == "crypt") && $4 != "" &&
+	     $4 !~ /^\/boot(\/|$)/ && $4 != "/home" && $4 != "[SWAP]" {
+		printf "💾%s (%s)\n", $4, $3
+	}')
+
+allunmountable=$(printf '%s\n%s\n' "$mounteddroids" "$mounteddrives" |
+	sed '/^$/d;s/[[:space:]]*$//')
+[ -n "$allunmountable" ] || {
+	notify-send 'Unmount' 'No removable mounted drives were found.' 2>/dev/null || true
+	exit 0
+}
+
+chosen=$(printf '%s\n' "$allunmountable" | dmenu -i -p 'Unmount which drive?') || exit 0
+[ -n "$chosen" ] || exit 0
+chosen=${chosen%% *}
+
+case "$chosen" in
+	📱*)
+		mountpoint=${chosen#📱}
+		source=$(findmnt -no SOURCE --target "$mountpoint" 2>/dev/null || true)
+		sudo -A umount -l -- "$mountpoint"
+		notify-send 'Device unmounted' "$mountpoint has been unmounted."
+		;;
+	💾*)
+		mountpoint=${chosen#💾}
+		source=$(findmnt -no SOURCE --target "$mountpoint" 2>/dev/null || true)
+		sudo -A umount -l -- "$mountpoint"
+		notify-send 'Device unmounted' "$mountpoint has been unmounted."
+		case "$source" in
+			/dev/mapper/*)
+				sudo -A cryptsetup close "${source##*/}"
+				notify-send 'Encrypted device closed' "$source is locked."
+				;;
+		esac
+		;;
+esac

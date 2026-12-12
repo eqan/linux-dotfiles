@@ -1,0 +1,24 @@
+#!/bin/sh
+# Launch Docxy in Vim mode for interactive DOCX/Markdown editing.
+# Keep its conversion, MCP, and management commands untouched.
+docxy_real="$HOME/.local/share/docxy/docxy"
+
+if [ "$#" -eq 0 ]; then
+	exec "$docxy_real" --vim
+fi
+
+for docxy_arg do
+	case "$docxy_arg" in
+		--*|-h|-V)
+			exec "$docxy_real" "$@"
+			;;
+	esac
+done
+
+case "$1" in
+	*.docx|*.DOCX|*.md|*.MD)
+		exec "$docxy_real" "$@" --vim
+		;;
+esac
+
+exec "$docxy_real" "$@"
