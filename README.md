@@ -112,8 +112,10 @@ and machine-specific login and boot setup.
   Nastaliq/Naskh as generic Arabic-script fallbacks, including when an app does
   not tag text as Urdu. Explicit font-family requests remain selectable. Both
   bootstrap scripts install the package and copy the fontconfig preference.
-- **Login and boot:** The bootstrap builds upstream Ly 1.5.0 because the
-  packaged Ly 1.4.1 does not implement the corner layout used by this theme.
+- **Login and boot:** The bootstrap uses upstream Ly 1.5.0 because the
+  packaged Ly 1.4.1 does not implement the corner layout used by this theme. It
+  prefers a SHA-256-pinned x86_64 binary from this repo's `ly-v1.5.0` release;
+  if that asset is unavailable, it builds the pinned source release instead.
   It installs the binary under `/usr/local/lib/larbs/ly/` and selects it with
   a systemd drop-in, leaving pacman's binary and service intact. Run
   `sudo ~/.config/larbs/install-ly-upstream --restart` to reapply the theme

@@ -24,6 +24,13 @@ sudo pacman -S --needed \
 	xclip maim nsxiv \
 	terminus-font adwaita-fonts noto-fonts ttf-roboto ttf-roboto-mono otf-font-awesome
 
+# Install the pinned upstream Ly release that implements this theme's corner
+# layout, preferring the checksum-pinned release binary and building from source
+# only when the hosted binary is unavailable. Keep pacman's files intact.
+"$HOME/.config/larbs/prepare-ly-console-animation"
+"$HOME/.config/larbs/build-ly-upstream"
+sudo "$HOME/.config/larbs/install-ly-upstream"
+
 # Replace any upstream Glues package with the personal trimmed build.
 "$HOME/.config/larbs/install-glues-minimal"
 

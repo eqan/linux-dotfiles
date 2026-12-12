@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Convert the smooth 256-color Ly animation for the Linux virtual console."""
+
+import gzip
+import json
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent
+SOURCE = ROOT / "ly-blackhole-60x17.dur"
+OUTPUT = ROOT / "ly-blackhole-60x17-console.dur"
+
+# Preserve the login UI's background, error, border, and text colors. The
+# animation itself uses only eight related tones: blue-black, muted plum,
+# copper, amber, cream, and warm ivory. This avoids the rainbow-like quantizing
+# that happens when every source color is mapped independently across all 16
+# terminal colors.
+CONSOLE_PALETTE = [
+    (0x1D, 0x20, 0x21), (0xCC, 0x24, 0x1D), (0x30, 0x36, 0x49), (0x8C, 0x59, 0x40),
+    (0x45, 0x85, 0x88), (0x59, 0x4B, 0x63), (0xB4, 0x77, 0x43), (0xEB, 0xDB, 0xB2),
+    (0x29, 0x2D, 0x35), (0xD7, 0x5F, 0x55), (0x42, 0x4B, 0x60), (0xD6, 0xA6, 0x4F),
+    (0x65, 0xA0, 0xA1), (0x79, 0x66, 0x82), (0xD0, 0x91, 0x58), (0xFF, 0xF3, 0xD8),
+]
+
+# ANSI indices used by the artwork, ordered from shadow to highlight. Red and
+# teal remain reserved for Ly's error and border UI colors.
+ART_ANSI_COLORS = (0, 2, 5, 3, 6, 11, 7, 15)
+
+# Durdraw's 16-color indices map to Linux ANSI colors in this order.
+ANSI_TO_DUR = (1, 5, 3, 7, 2, 6, 4, 8, 9, 13, 11, 15, 10, 14, 12, 16)
+
+
+def xterm_rgb(index: int) -> tuple[int, int, int]:
+    basic = [
+        (0, 0, 0), (205, 0, 0), (0, 205, 0), (205, 205, 0),
+        (0, 0, 238), (205, 0, 205), (0, 205, 205), (229, 229, 229),
+        (127, 127, 127), (255, 0, 0), (0, 255, 0), (255, 255, 0),
+        (92, 92, 255), (255, 0, 255), (0, 255, 255), (255, 255, 255),
+    ]
+    if index < 16:
+        return basic[index]
+    if index < 232:
+        value = index - 16
+        levels = (0, 95, 135, 175, 215, 255)
+        return levels[value // 36], levels[(value // 6) % 6], levels[value % 6]
+    gray = 8 + (index - 232) * 10
+    return gray, gray, gray
+
+
+def lab(rgb: tuple[int, int, int]) -> tuple[float, float, float]:
+    channels = []
+    for value in rgb:
+        value /= 255
+        channels.append(value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4)
+    red, green, blue = channels
+    x = (red * 0.4124564 + green * 0.3575761 + blue * 0.1804375) / 0.95047
+    y = red * 0.2126729 + green * 0.7151522 + blue * 0.0721750
+    z = (red * 0.0193339 + green * 0.1191920 + blue * 0.9503041) / 1.08883
+
+    def curve(value: float) -> float:
+        return value ** (1 / 3) if value > 0.008856 else 7.787 * value + 16 / 116
+
+    fx, fy, fz = curve(x), curve(y), curve(z)
+    return 116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+
+
+PALETTE_LAB = [lab(color) for color in CONSOLE_PALETTE]
+
+def closest_ansi(index: int, shade: float = 1.0) -> int:
+    if index == 0:
+        return 0
+    red, green, blue = xterm_rgb(index)
+    source = lab(tuple(min(255, round(value * shade)) for value in (red, green, blue)))
+    return min(
+        ART_ANSI_COLORS,
+        key=lambda i: sum((left - right) ** 2 for left, right in zip(source, PALETTE_LAB[i])),
+    )
+
+
+def main() -> None:
+    with gzip.open(SOURCE, "rt", encoding="utf-8") as stream:
+        movie = json.load(stream)["DurMovie"]
+    if movie.get("colorFormat") != "256" or movie.get("formatVersion") != 7:
+        raise SystemExit(f"Expected a version 7, 256-color source animation: {SOURCE}")
+
+    color_cache: dict[tuple[int, float], int] = {}
+    # DUR v7 stores its color map x-major. Preserve the source's full blocks
+    # and color variation. Terminus lacks ▓, so use its supported half shade
+    # with a small foreground lift to approximate the original coverage.
+    for frame in movie["frames"]:
+        original_contents = frame["contents"]
+        contents = [list(line.replace("▓", "▒")) for line in original_contents]
+        for x, column in enumerate(frame["colorMap"]):
+            for y, pair in enumerate(column):
+                glyph = original_contents[y][x]
+                shade = 1.2 if glyph == "▓" else 1.0
+                for channel in (0, 1):
+                    index = max(0, pair[channel])
+                    factor = shade if channel == 0 else 1.0
+                    cache_key = (index, factor)
+                    if cache_key not in color_cache:
+                        color_cache[cache_key] = closest_ansi(index, factor)
+                    ansi = color_cache[cache_key]
+                    dur_index = ANSI_TO_DUR[ansi]
+                    pair[channel] = dur_index if channel == 0 else dur_index - 1
+        frame["contents"] = ["".join(line) for line in contents]
+
+    movie["colorFormat"] = "16"
+    movie["name"] = "Black Hole (color-matched Linux console)"
+    encoded = json.dumps({"DurMovie": movie}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    with OUTPUT.open("wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as compressed:
+            compressed.write(encoded)
+    print(f"Wrote {OUTPUT} ({len(movie['frames'])} frames, 16 colors)")
+
+
+if __name__ == "__main__":
+    main()

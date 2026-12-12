@@ -1,0 +1,164 @@
+#!/bin/sh
+# Apply the repository's Gruvbox-blue Ly theme.
+
+set -eu
+
+[ "$(id -u)" -eq 0 ] || {
+	echo 'Run this script as root: sudo ~/.config/larbs/set-ly-theme' >&2
+	exit 1
+}
+
+config=/etc/ly/config.ini
+[ -f "$config" ] || {
+	echo "Ly config not found: $config" >&2
+	exit 1
+}
+
+user_name=${SUDO_USER:-e}
+user_home=$(getent passwd "$user_name" | cut -d: -f6)
+startup_source=$user_home/.config/larbs/ly-startup.sh
+[ -r "$startup_source" ] || {
+	echo "Ly palette script not found: $startup_source" >&2
+	exit 1
+}
+language_source=$user_home/.config/larbs/ly-theme-lang.ini
+status_source=$user_home/.config/larbs/ly-status-rail.sh
+dur_source=$user_home/.config/larbs/ly-blackhole-60x17-console.dur
+[ -r "$language_source" ] || {
+	echo "Ly theme language file not found: $language_source" >&2
+	exit 1
+}
+[ -r "$dur_source" ] || {
+	echo "TTY animation not found: $dur_source; run ~/.config/larbs/prepare-ly-console-animation first." >&2
+	exit 1
+}
+
+startup_target=/usr/local/lib/ly/larbs-startup.sh
+status_target=/usr/local/lib/ly/larbs-status-rail.sh
+dur_target=/usr/local/share/ly/larbs-blackhole-60x17.dur
+language_target=/etc/ly/lang/larbs.ini
+[ -d "${language_target%/*}" ] || {
+	echo "Ly language directory not found: ${language_target%/*}" >&2
+	exit 1
+}
+install -Dm755 "$startup_source" "$startup_target"
+[ -r "$status_source" ] || { echo "Ly status rail script not found: $status_source" >&2; exit 1; }
+install -Dm755 "$status_source" "$status_target"
+[ -r "$dur_source" ] || { echo "Ly animation file not found: $dur_source" >&2; exit 1; }
+install -Dm644 "$dur_source" "$dur_target"
+
+temp_config=$(mktemp "$config.tmp.XXXXXX")
+trap 'rm -f "$temp_config"' EXIT HUP INT TERM
+cp -p "$config" "$temp_config"
+
+set_option() {
+	key=$1
+	value=$2
+	awk -v key="$key" -v entry="$key = $value" '
+		BEGIN { inserted = 0 }
+		/^[[:space:]]*\[/ && !inserted {
+			print entry
+			inserted = 1
+		}
+		$0 ~ "^[[:space:]]*" key "[[:space:]]*=" { next }
+		{ print }
+		END { if (!inserted) print entry }
+	' "$temp_config" >"$temp_config.options"
+	mv "$temp_config.options" "$temp_config"
+}
+
+# Ly's Linux-console build uses ANSI colors with bold for the bright half.
+# Keep the login UI's Gruvbox-blue colors and use the restrained artwork
+# palette; full_color=false avoids unsupported true-color SGR on the Linux VT.
+set_option bg 1
+set_option fg 8
+set_option border_fg 5
+set_option error_bg 1
+set_option error_fg 2
+# Ly's eight-color output uses bold for the bright half of the 16-color
+# console palette. This avoids unsupported true-color SGR on the Linux VT.
+set_option full_color false
+set_option animation dur_file
+set_option animation_frame_delay 80
+set_option dur_file_path "$dur_target"
+set_option box_title 'EQAN  /  X210Ai'
+set_option box_position_h 0.50
+set_option box_position_v 0.50
+set_option margin_box_h 4
+set_option margin_box_v 3
+set_option input_len 42
+set_option clock '%a  %d %b  |  %H:%M'
+set_option bigclock none
+set_option bigclock_12hr false
+set_option bigclock_seconds false
+set_option lang larbs
+set_option text_in_center true
+set_option edge_margin 2
+set_option corner_top_left ''
+set_option corner_top_right 'clock,lbl:status'
+set_option corner_bottom_left 'shutdown,restart,password,britdown,britup'
+set_option corner_bottom_right ''
+set_option dur_offset_alignment bottomright
+set_option dur_x_offset -4
+set_option dur_y_offset -1
+set_option start_cmd "$startup_target"
+
+# Ly 1.5.0 uses corner configuration for component visibility; the compact
+# clock stays at the top right, while the stippled pixel clock is off.
+# Restart and shutdown use Ly's built-in system calls.
+for obsolete in hide_version_string hide_key_hints hide_keyboard_locks restart_cmd shutdown_cmd; do
+	sed -i -E "/^[[:space:]]*${obsolete}[[:space:]]*=/d" "$temp_config"
+done
+
+awk '
+    /^\[lbl:topbar\][[:space:]]*$/ { drop=1; next }
+    drop && /^\[/ { drop=0 }
+    !drop { print }
+' "$temp_config" >"$temp_config.cleaned"
+mv "$temp_config.cleaned" "$temp_config"
+
+if ! grep -Eq '^\[lbl:status\][[:space:]]*$' "$temp_config"; then
+    cat >>"$temp_config" <<EOF
+
+[lbl:status]
+cmd = $status_target
+refresh = 25
+EOF
+else
+    sed -i '/^\[lbl:status\]/,/^\[/ { /^cmd[[:space:]]*=/d; /^refresh[[:space:]]*=/d; }' "$temp_config"
+    awk -v path="$status_target" '
+        /^\[lbl:status\]$/ { print; print "cmd = " path; print "refresh = 25"; next }
+        { print }
+    ' "$temp_config" >"$temp_config.labels"
+    mv "$temp_config.labels" "$temp_config"
+fi
+
+config_changed=0
+if ! cmp -s "$config" "$temp_config"; then
+	config_changed=1
+fi
+
+language_changed=0
+if [ ! -f "$language_target" ] || ! cmp -s "$language_source" "$language_target"; then
+	language_changed=1
+fi
+
+if [ "$config_changed" -eq 0 ] && [ "$language_changed" -eq 0 ]; then
+	echo 'Ly already has the repository theme.'
+	exit 0
+fi
+
+backup_dir=/var/backups/larbs-x210ai
+install -d -m 0755 "$backup_dir"
+backup_stamp=$(date +%Y%m%d-%H%M%S)
+if [ "$config_changed" -eq 1 ]; then
+	cp -a "$config" "$backup_dir/ly-config-$backup_stamp"
+	mv "$temp_config" "$config"
+fi
+if [ "$language_changed" -eq 1 ]; then
+	if [ -f "$language_target" ]; then
+		cp -a "$language_target" "$backup_dir/ly-lang-$backup_stamp.ini"
+	fi
+	install -Dm644 "$language_source" "$language_target"
+fi
+echo 'Applied the repository Ly theme, bottom status rail, and corner layout. They will appear when Ly next starts.'

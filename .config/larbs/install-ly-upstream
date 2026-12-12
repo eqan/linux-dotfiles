@@ -1,0 +1,102 @@
+#!/bin/sh
+# Install the pinned Ly build and bind it to the existing tty1 service.
+
+set -eu
+
+restart=0
+case ${1:-} in
+	'') ;;
+	--restart) restart=1 ;;
+	*) echo "Usage: sudo $0 [--restart]" >&2; exit 2 ;;
+esac
+
+[ "$(id -u)" -eq 0 ] || {
+	echo "Run as root: sudo ~/.config/larbs/install-ly-upstream [--restart]" >&2
+	exit 1
+}
+
+user_name=${SUDO_USER:-e}
+user_home=$(getent passwd "$user_name" | cut -d: -f6)
+[ -n "$user_home" ] || { echo "Could not find home for $user_name" >&2; exit 1; }
+
+source_tree=$user_home/ly-upstream
+source_tag=$(git -C "$source_tree" describe --tags --exact-match 2>/dev/null || true)
+[ "$source_tag" = v1.5.0 ] || {
+	echo "Expected the clean upstream v1.5.0 checkout at $source_tree; run build-ly-upstream first." >&2
+	exit 1
+}
+source_binary=$source_tree/zig-out/bin/ly
+[ -x "$source_binary" ] || {
+	echo "Pinned Ly build is missing. Run as $user_name: $user_home/.config/larbs/build-ly-upstream" >&2
+	exit 1
+}
+version=$("$source_binary" --version 2>&1)
+case $version in
+	*'ly version 1.5.0'*) ;;
+	*) echo "Expected upstream Ly 1.5.0, found: $version" >&2; exit 1 ;;
+esac
+
+# Apply the stock console font and this machine's theme before validating the
+# configuration against Ly 1.5.0.
+SUDO_USER=$user_name "$user_home/.config/larbs/set-console-font"
+runuser -u "$user_name" -- "$user_home/.config/larbs/prepare-ly-console-animation"
+SUDO_USER=$user_name "$user_home/.config/larbs/set-ly-theme"
+"$source_binary" --validate-config /etc/ly/config.ini
+
+binary_target=/usr/local/lib/larbs/ly/ly
+dropin_target=/etc/systemd/system/ly@.service.d/10-larbs-upstream.conf
+backup_dir=/var/backups/larbs-x210ai/ly-upstream-$(date +%Y%m%d-%H%M%S)
+changed=0
+
+if [ ! -f "$binary_target" ] || ! cmp -s "$source_binary" "$binary_target"; then
+	if [ -e "$binary_target" ]; then
+		install -d -m 0755 "$backup_dir"
+		cp -a "$binary_target" "$backup_dir/ly"
+	fi
+	install -Dm755 "$source_binary" "$binary_target"
+	changed=1
+fi
+
+dropin_tmp=$(mktemp)
+trap 'rm -f "$dropin_tmp"' EXIT HUP INT TERM
+cat >"$dropin_tmp" <<'UNIT'
+[Service]
+Type=idle
+ExecStart=
+ExecStart=/usr/bin/agetty -nl /usr/local/lib/larbs/ly/ly %I linux
+Restart=always
+RestartSec=0
+UtmpIdentifier=%I
+StandardInput=tty
+StandardOutput=tty
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+IgnoreSIGPIPE=no
+SendSIGHUP=yes
+Environment=TERM=linux
+UNIT
+
+if [ ! -f "$dropin_target" ] || ! cmp -s "$dropin_tmp" "$dropin_target"; then
+	if [ -e "$dropin_target" ]; then
+		install -d -m 0755 "$backup_dir"
+		cp -a "$dropin_target" "$backup_dir/10-larbs-upstream.conf"
+	fi
+	install -D -m 0644 "$dropin_tmp" "$dropin_target"
+	changed=1
+fi
+
+systemctl daemon-reload
+systemctl enable ly@tty1.service
+if [ "$restart" -eq 1 ]; then
+	systemctl restart ly@tty1.service
+else
+	echo 'Ly 1.5.0 is installed. Restart it with: sudo systemctl restart ly@tty1.service'
+fi
+
+if [ "$changed" -eq 1 ]; then
+	echo "Installed upstream Ly 1.5.0; backups (if any): $backup_dir"
+else
+	echo 'Upstream Ly 1.5.0 and its tty service are already installed.'
+fi

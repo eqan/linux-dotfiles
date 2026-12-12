@@ -1,38 +1,55 @@
 #!/bin/sh
-# Configure and apply the large Terminus font on LY's virtual console.
+# Apply the stock 16x32 Terminus font used by the Linux virtual console.
 
 set -eu
 
-if [ "$(id -u)" -ne 0 ]; then
-	echo "Run this script with sudo." >&2
+[ "$(id -u)" -eq 0 ] || {
+	echo "Run this script with sudo: sudo ~/.config/larbs/set-console-font" >&2
 	exit 1
-fi
+}
 
-font=ter-132n
-font_file="/usr/share/kbd/consolefonts/$font.psf.gz"
+font_file=/usr/share/kbd/consolefonts/ter-132n.psf.gz
+font_path=/usr/share/kbd/consolefonts/ter-132n.psf.gz
 vconsole_file=/etc/vconsole.conf
 
-if [ ! -r "$font_file" ]; then
-	echo "Terminus font not found: $font_file" >&2
-	exit 1
+[ -r "$font_file" ] || { echo "Terminus console font not found: $font_file" >&2; exit 1; }
+for tool in gzip psfgettable setfont systemctl; do
+	command -v "$tool" >/dev/null 2>&1 || {
+		echo "Required console-font tool is missing: $tool; run the desktop bootstrap first." >&2
+		exit 1
+	}
+done
+
+table_file=$(mktemp)
+trap 'rm -f "$table_file"' EXIT HUP INT TERM
+gzip -cd "$font_file" | psfgettable - >"$table_file"
+for glyph in U+2591 U+2592 U+2588; do
+	grep -Fq "$glyph" "$table_file" || {
+		echo "The Terminus font is missing required glyph $glyph." >&2
+		exit 1
+	}
+done
+
+font_setting="FONT=$font_path"
+if ! grep -Fxq "$font_setting" "$vconsole_file" 2>/dev/null; then
+	backup_dir="/var/backups/larbs-x210ai/$(date +%Y%m%d-%H%M%S)"
+	install -d -m 0755 "$backup_dir"
+	if [ -e "$vconsole_file" ]; then
+		cp -a "$vconsole_file" "$backup_dir/vconsole.conf"
+	fi
+	tmp_file=$(mktemp /etc/vconsole.conf.XXXXXX)
+	trap 'rm -f "$table_file" "$tmp_file"' EXIT HUP INT TERM
+	if [ -f "$vconsole_file" ]; then
+		sed -e '/^setfont[[:space:]]/d' -e '/^FONT=/d' "$vconsole_file" >"$tmp_file"
+	fi
+	printf '%s\n' "$font_setting" >>"$tmp_file"
+	install -o root -g root -m 0644 "$tmp_file" "$vconsole_file"
 fi
 
-backup_dir="/var/backups/larbs-x210ai/$(date +%Y%m%d-%H%M%S)"
-install -d -m 0755 "$backup_dir"
-if [ -e "$vconsole_file" ]; then
-	cp -a "$vconsole_file" "$backup_dir/vconsole.conf"
-fi
-
-tmp_file=$(mktemp /etc/vconsole.conf.XXXXXX)
-trap 'rm -f "$tmp_file"' EXIT HUP INT TERM
-if [ -f "$vconsole_file" ]; then
-	sed -e '/^setfont[[:space:]]/d' -e '/^FONT=/d' "$vconsole_file" >"$tmp_file"
-fi
-printf 'FONT=%s\n' "$font" >>"$tmp_file"
-install -o root -g root -m 0644 "$tmp_file" "$vconsole_file"
-
-if setfont -C /dev/tty1 "$font"; then
-	echo "Applied $font (16x32) on tty1; saved $vconsole_file. Backup: $backup_dir"
+if systemctl restart systemd-vconsole-setup.service; then
+	echo "Applied the stock 16x32 Terminus font with intact shade and block glyphs."
+elif setfont -C /dev/tty1 "$font_file"; then
+	echo "Applied Terminus to tty1 directly; the saved vconsole setting applies on next boot."
 else
-	echo "Saved $vconsole_file with FONT=$font; tty1 could not accept a live font change. It will apply on next boot. Backup: $backup_dir"
+	echo "Saved $vconsole_file; the stock Terminus font will apply on next boot."
 fi
