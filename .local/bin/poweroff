@@ -1,0 +1,3 @@
+#!/bin/sh
+# dmenu does not expand interactive shell aliases; route to the init-aware helper.
+exec power-action poweroff "$@"

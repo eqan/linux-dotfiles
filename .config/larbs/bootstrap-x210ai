@@ -186,7 +186,7 @@ shortcut_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"
 install -Dm644 "$HOME/.config/larbs/dwm-shortcuts" "$shortcut_file"
 
 for helper in \
-	anydesk-start anydesk-stop arch-update compiler markdown-mermaid neomutt-address-query mail-address-index neomutt-sendmail neomutt-editor dmenusnippet stop-ai-agents bluetooth-autoconnect btmenu btstatus brightness-step mpd-start mpd-stop \
+	anydesk-start anydesk-stop arch-update compiler markdown-mermaid neomutt-address-query mail-address-index neomutt-sendmail neomutt-editor dmenu_run dmenusnippet stop-ai-agents bluetooth-autoconnect btmenu btstatus brightness-step mpd-start mpd-stop reboot poweroff suspend \
 	larbs-service \
 	camview camview-box clipboard-copy clipboard-images \
 	displayselect dmenurecord dmenuunicode lfub mounter nightlight \

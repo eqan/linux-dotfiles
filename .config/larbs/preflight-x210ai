@@ -81,6 +81,7 @@ check 'clipboard opens in Vim navigation mode and i enters search' sh -c 'grep -
 check 'clipboard lazy paging preserves the visible row and scroll position' sh -c 'grep -Fq "PREFETCH_ROWS 20" "$HOME/.local/src/clipboardd/clipboard-menu.c" && grep -Fq "capture_append_position" "$HOME/.local/src/clipboardd/clipboard-menu.c" && grep -Fq "restore_append_position" "$HOME/.local/src/clipboardd/clipboard-menu.c"'
 check 'dwm shortcuts dismiss the clipboard overlay' grep -Fq 'clipboard_hide();' "$HOME/.local/src/dwm/dwm.c"
 check 'shutdown search wrapper is installed' test -x "$HOME/.local/bin/shutdown"
+check 'dmenu command search uses the init-aware power wrappers' sh -c 'for command in reboot poweroff suspend; do test -x "$HOME/.local/bin/$command" || exit 1; done && grep -Fq "| /bin/sh &" "$HOME/.local/bin/dmenu_run"'
 check 'DWM power menu routes through the init-aware power helper' sh -c 'grep -Fq "power-action reboot" "$HOME/.local/bin/sysact" && grep -Fq "power-action poweroff" "$HOME/.local/bin/sysact"'
 if [ "$pid1" = openrc-init ]; then
 	check 'OpenRC power actions are permitted without a prompt' sh -c 'sudo -n -l 2>/dev/null | grep -Fq "/usr/bin/openrc-shutdown -r now" && sudo -n -l 2>/dev/null | grep -Fq "/usr/bin/openrc-shutdown -p now" && sudo -n -l 2>/dev/null | grep -Fq "/usr/local/libexec/larbs-root-actions"'

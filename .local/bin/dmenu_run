@@ -1,0 +1,4 @@
+#!/bin/sh
+# Use POSIX sh so names such as `suspend` resolve to PATH wrappers instead of
+# zsh builtins. dmenu command search does not expand interactive aliases.
+dmenu_path | dmenu "$@" | /bin/sh &

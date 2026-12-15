@@ -127,6 +127,9 @@ and machine-specific login and boot setup.
   power saving by default. Brightness refreshes on its status signal.
   Zen uses Intel's `iHD` VA-API driver for hardware video decoding when
   `intel-media-driver` is installed.
+- **dmenu power commands:** `reboot`, `poweroff`, and `suspend` are executables
+  in `~/.local/bin` that call the init-aware power helper. dmenu command search
+  does not expand interactive shell aliases.
 - **External 4K camera:** `Super+F11` opens a low-latency 3840×2160, 30 fps MPV
   view. `Super+Shift+C` toggles a floating 640×360 bottom-right preview that
   stays visible across workspaces. Both prefer the Insta360 Link 2C if present,
