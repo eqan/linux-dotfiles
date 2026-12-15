@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install this repository's Arch/X210Ai desktop and dotfiles.
+# Fresh-install bootstrap: Arch Linux with systemd or Artix Linux with OpenRC.
 # This is self-contained; it does not download or execute Luke Smith's LARBS.
 
 set -eu
@@ -10,6 +10,52 @@ home_dir=${HOME:?HOME is not set}
 [ "$(uname -s)" = Linux ] || { echo 'This installer targets Linux.' >&2; exit 1; }
 command -v pacman >/dev/null 2>&1 || { echo 'Arch pacman is required.' >&2; exit 1; }
 [ "$(id -u)" -ne 0 ] || { echo 'Run bootstrap.sh as your desktop user, not as root.' >&2; exit 1; }
+distro_id=$(awk -F= '$1=="ID" {gsub(/"/,"",$2); print $2}' /etc/os-release)
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+case "$distro_id:$pid1" in
+	arch:systemd) ;;
+	artix:openrc-init)
+		if ! grep -Eq '^[[:space:]]*\[universe\][[:space:]]*$' /etc/pacman.conf; then
+			if grep -Eq '^[[:space:]]*\[extra\][[:space:]]*$' /etc/pacman.conf; then
+				sudo sed -i '/^[[:space:]]*\[extra\][[:space:]]*$/i\
+[universe]\
+Server = https://universe.artixlinux.org/$arch\
+' /etc/pacman.conf
+			else
+				printf '\n[universe]\nServer = https://universe.artixlinux.org/$arch\n' |
+					sudo tee -a /etc/pacman.conf >/dev/null
+			fi
+		fi
+		sudo pacman -Syu --needed artix-keyring artix-mirrorlist \
+			archlinux-keyring archlinux-mirrorlist artix-archlinux-support
+		if ! grep -Eq '^[[:space:]]*\[extra\][[:space:]]*$' /etc/pacman.conf; then
+			printf '\n[extra]\nInclude = /etc/pacman.d/mirrorlist-arch\n' |
+				sudo tee -a /etc/pacman.conf >/dev/null
+		fi
+		sudo pacman-key --populate archlinux
+		# The next package transaction performs a full upgrade and refreshes
+		# these newly enabled repositories without a partial database sync.
+		if pacman -Qq | grep -q '^lib32-'; then
+			if ! grep -Eq '^[[:space:]]*\[lib32\][[:space:]]*$' /etc/pacman.conf; then
+				if grep -Eq '^[[:space:]]*\[extra\][[:space:]]*$' /etc/pacman.conf; then
+					sudo sed -i '/^[[:space:]]*\[extra\][[:space:]]*$/i\
+[lib32]\
+Include = /etc/pacman.d/mirrorlist-artix\
+' /etc/pacman.conf
+				else
+					printf '\n[lib32]\nInclude = /etc/pacman.d/mirrorlist-artix\n' |
+						sudo tee -a /etc/pacman.conf >/dev/null
+				fi
+			fi
+			if ! grep -Eq '^[[:space:]]*\[multilib\][[:space:]]*$' /etc/pacman.conf; then
+				printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist-arch\n' |
+					sudo tee -a /etc/pacman.conf >/dev/null
+			fi
+			sudo pacman -Syu --needed lib32-artix-archlinux-support
+		fi
+		;;
+	*) echo "Fresh installs require Arch/systemd or Artix/OpenRC; this bootstrap does not migrate an existing installation." >&2; exit 1 ;;
+esac
 
 # Minimal prerequisites for yay and the repository-owned setup scripts.
 sudo pacman -Syu --needed --noconfirm base-devel git github-cli rsync curl neovim python reflector

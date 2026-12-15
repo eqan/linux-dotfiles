@@ -1,10 +1,11 @@
 # Linux Dotfiles
 
-An Arch Linux desktop configuration for the X210Ai, built around X11, dwm,
-st, dmenu, and dwmblocks. It supports both systemd and OpenRC service setup,
-selected from the running PID 1. The repository includes the window manager sources,
-desktop scripts, browser and file-picker settings, a custom clipboard history,
-and machine-specific login and boot setup.
+An Arch Linux and Artix Linux desktop configuration for the X210Ai, built
+around X11, dwm, st, dmenu, and dwmblocks. Fresh installs support Arch with
+systemd or Artix with OpenRC; migration tools remain standalone utilities. The
+repository includes the window manager sources, desktop scripts, browser and
+file-picker settings, a custom clipboard history, and machine-specific login
+and boot setup.
 
 <img width="2560" height="1600" alt="image" src="https://github.com/user-attachments/assets/1c595afd-ae9b-4057-8c69-4203d0d2326a" />
 
@@ -150,7 +151,8 @@ and machine-specific login and boot setup.
   if that asset is unavailable, it builds the pinned source release instead.
   It installs the binary under `/usr/local/lib/larbs/ly/` and selects it with
   a systemd drop-in or an OpenRC tty1 service, leaving pacman's binary intact.
-  OpenRC keeps tty2 as a console fallback. Run
+  OpenRC keeps Ly on tty1; its normal startup messages remain visible, and
+  `rc_logger` also records them in `/var/log/rc.log`. Run
   `sudo ~/.config/larbs/install-ly-upstream --restart` to reapply the theme
   and return to Ly immediately; this ends the graphical session. Ly uses a
   stock 16×32 Terminus console font, an inset bottom status rail, a separate
@@ -173,15 +175,19 @@ and machine-specific login and boot setup.
   `sudo ~/.config/larbs/install-ly-upstream` to reapply them. Run
   `sudo ~/.config/larbs/set-console-font` to apply the stock console font
   without changing GRUB. On OpenRC, boot service messages are logged to
-  `/var/log/rc.log`, so Ly can appear without status text painting over it.
-  Independent OpenRC services start in parallel, and Ly does not wait for a
-  getty. The unused network-mount service is skipped when `/etc/fstab` has no
-  network shares. The OpenRC GRUB setup defaults to the regular kernel with a 3-second
+  `/var/log/rc.log` and remain visible on the console. Independent services
+  start in parallel. The unused network-mount service is skipped when `/etc/fstab` has
+  no network shares. The OpenRC GRUB setup defaults to the regular kernel with a 3-second
   visible menu; both regular and LTS entries start OpenRC. Generated systemd
   Linux menu entries are disabled, while Windows detection stays enabled.
   `sudo ~/.config/larbs/configure-openrc-default-boot` saves a full rollback
-  snapshot and prints its restore command. Arch's systemd packages remain
-  installed for required system components.
+  snapshot and prints its restore command. Artix uses its native OpenRC service
+  packages and Artix GRUB titles. `sudo ~/.config/larbs/cleanup-artix-openrc-leftovers`
+  removes the unused systemd-only zram generator and confirmed orphan packages,
+  then moves stale `/etc/systemd` unit configuration into a dated backup. It
+  keeps `artix-archlinux-support`, which Chromium and Zen need for Arch-package
+  compatibility, retains `cryptsetup` and Meson, and leaves
+  `/etc/containers/systemd` untouched.
 
 ## Install
 
@@ -189,9 +195,9 @@ This repository contains its own Arch/X210Ai installer, desktop configuration,
 helper scripts, and suckless source trees. It does not fetch or execute Luke
 Smith's LARBS installer or follow changes in his repository.
 
-The installer targets the X210Ai on Arch Linux, with a desktop account named
-`e`, an ext4 root filesystem, and the EFI System Partition mounted at
-`/boot/efi`.
+The installer targets the X210Ai on Arch Linux or Artix Linux, with a desktop
+account named `e`, an ext4 root filesystem, and the EFI System Partition
+mounted at `/boot/efi`.
 
 ```sh
 git clone https://github.com/eqan/linux-dotfiles.git
@@ -227,36 +233,20 @@ seconds under systemd), and sets a lower, 16:10-friendly graphics mode. It
 validates a temporary GRUB config before replacing the current one. On OpenRC,
 use `configure-openrc-default-boot` to restore or verify the OpenRC-only menu.
 
-OpenRC and systemd both have a supported bootstrap path. The script detects PID 1,
-uses the appropriate service manager, and preserves the other init path in the
-dotfiles. On OpenRC it configures the local-console Xorg wrapper, enables D-Bus,
-NetworkManager, Bluetooth, and Cronie, registers Ly on tty1, and leaves tty2 for
-console recovery. PipeWire and the AC/battery watcher run inside the graphical
-session and stop with dwm. The watcher uses direct Intel EPP and backlight
-controls because Arch's Power Profiles D-Bus activation delegates to systemd.
-Bootstrap installs `power-profiles-daemon` only when systemd is PID 1, and
-removes that daemon under OpenRC if it is still installed. AnyDesk remains
-installed but stopped and disabled until `anydesk-start` is run.
+The bootstrap handles fresh Arch Linux installs with systemd and fresh Artix
+Linux installs with OpenRC. Artix uses its native `dbus-openrc`,
+`networkmanager-openrc`, `bluez-openrc`, `cronie-openrc`, `elogind-openrc`, and
+`ly-openrc` services.
+Ly owns tty1 and tty2 remains a recovery console. PipeWire and the AC/battery
+watcher run inside the graphical session and stop with dwm. OpenRC uses the
+native Intel EPP and backlight helper; `power-profiles-daemon` is only installed
+on systemd. AnyDesk remains installed but stopped and disabled until
+`anydesk-start` is run.
 
-Keep Arch's systemd libraries and `systemd-udevd` installed: OpenRC on this
-machine is managing PID 1 and services, while Arch packages still depend on
-systemd components. `/etc/os-release` therefore correctly continues to identify
-the distribution as Arch Linux. Fastfetch uses the Artix logo as a visual
-OpenRC cue; it does not change the distro identity. The bootstrap uses Ly's
-OpenRC service when PID 1 is OpenRC and its systemd unit/drop-in otherwise.
-Fastfetch labels the setup `Artix-style OpenRC` and lists the host, kernel, init,
-uptime, packages, display, window manager, CPU, GPU, memory, disk, and battery
-beside the Artix logo. This profile label is cosmetic; `/etc/os-release` remains
-Arch Linux because the system changed init systems, not distributions.
-
-`~/.config/larbs/preflight-x210ai` checks the active init path. The OpenRC
-helpers `configure-openrc-core`, `configure-openrc-xorg`, and
-`install-openrc-desktop-services` print rollback commands before changing
-system configuration. `configure-openrc-default-boot` disables generated
-systemd Linux menu entries after verifying both OpenRC kernel entries, and
-prints a rollback command. This changes the boot choices, not the underlying
-Arch installation or its required systemd libraries. Do not remove systemd
-packages from an Arch installation.
+The bootstrap handles new installations only; it does not convert an existing
+Arch system to Artix or invoke migration tools. The optional
+`.config/larbs/migrate-arch-to-artix` utility remains available for existing
+systems, with its instructions in the installation runbook.
 
 The bootstrap installs Reflector and ranks HTTPS Arch package mirrors from
 France and nearby countries before building AUR packages; this affects pacman
@@ -546,8 +536,10 @@ so GTK can process typing and navigation between batches.
 The portal configuration sends the `FileChooser` interface to the terminal
 chooser while leaving other portal interfaces on GTK. The file chooser opens
 `lf` inside a floating `st` window, so uploads and downloads stay in the
-current X session. Zen's profile enables the XDG file-picker preference, and
-both Zen and the X session use the systemd user D-Bus required by the portal.
+current X session. Zen's profile enables the XDG file-picker preference. On
+OpenRC, bootstrap builds the small chooser backend against `libelogind` and
+installs a user D-Bus activation entry, avoiding the AUR binary's unavailable
+`libsystemd.so.0` dependency. On systemd, the packaged AUR backend is used.
 
 `lf` opens sorted by most recently modified, with timestamps shown. Useful
 sort shortcuts are `s` then `t` for modification time, `s` then
