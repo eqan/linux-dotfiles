@@ -11,11 +11,29 @@ rule_file=$(mktemp)
 helper_file=$(mktemp)
 trap 'rm -f "$rule_file" "$helper_file"' EXIT HUP INT TERM
 install -m 0755 "$user_home/.config/larbs/backlight-root" "$helper_file"
-sudo install -o root -g root -m 0755 "$helper_file" /usr/local/libexec/larbs-root-actions
+
+root_install() {
+	if [ "$(id -u)" -eq 0 ]; then
+		install "$@"
+	else
+		sudo install "$@"
+	fi
+}
+
+root_visudo() {
+	if [ "$(id -u)" -eq 0 ]; then
+		visudo "$@"
+	else
+		sudo visudo "$@"
+	fi
+}
+
+root_install -d -o root -g root -m 0755 /usr/local/libexec
+root_install -o root -g root -m 0755 "$helper_file" /usr/local/libexec/larbs-root-actions
 cat >"$rule_file" <<'SUDOERS'
 %wheel ALL=(root) NOPASSWD: /usr/bin/shutdown
 %wheel ALL=(root) NOPASSWD: /usr/bin/openrc-shutdown --reboot now, /usr/bin/openrc-shutdown --poweroff now
 %wheel ALL=(root) NOPASSWD: /usr/local/libexec/larbs-root-actions
 SUDOERS
-sudo install -o root -g root -m 0440 "$rule_file" /etc/sudoers.d/larbs-power-actions
-sudo visudo -cf /etc/sudoers.d/larbs-power-actions
+root_install -o root -g root -m 0440 "$rule_file" /etc/sudoers.d/larbs-power-actions
+root_visudo -cf /etc/sudoers.d/larbs-power-actions
