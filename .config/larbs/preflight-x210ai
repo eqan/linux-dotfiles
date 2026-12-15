@@ -83,7 +83,7 @@ check 'dwm shortcuts dismiss the clipboard overlay' grep -Fq 'clipboard_hide();'
 check 'shutdown search wrapper is installed' test -x "$HOME/.local/bin/shutdown"
 check 'DWM power menu routes through the init-aware power helper' sh -c 'grep -Fq "power-action reboot" "$HOME/.local/bin/sysact" && grep -Fq "power-action poweroff" "$HOME/.local/bin/sysact"'
 if [ "$pid1" = openrc-init ]; then
-	check 'OpenRC power actions are permitted without a prompt' sh -c 'sudo -n -l 2>/dev/null | grep -Fq "/usr/bin/openrc-shutdown --poweroff now" && sudo -n -l 2>/dev/null | grep -Fq "/usr/local/libexec/larbs-root-actions"'
+	check 'OpenRC power actions are permitted without a prompt' sh -c 'sudo -n -l 2>/dev/null | grep -Fq "/usr/bin/openrc-shutdown -r now" && sudo -n -l 2>/dev/null | grep -Fq "/usr/bin/openrc-shutdown -p now" && sudo -n -l 2>/dev/null | grep -Fq "/usr/local/libexec/larbs-root-actions"'
 else
 	check 'systemd shutdown action is permitted without a prompt' sh -c 'sudo -n -l 2>/dev/null | grep -Fq "NOPASSWD: /usr/bin/shutdown"'
 fi

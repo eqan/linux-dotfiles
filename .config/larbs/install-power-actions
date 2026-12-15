@@ -32,7 +32,7 @@ root_install -d -o root -g root -m 0755 /usr/local/libexec
 root_install -o root -g root -m 0755 "$helper_file" /usr/local/libexec/larbs-root-actions
 cat >"$rule_file" <<'SUDOERS'
 %wheel ALL=(root) NOPASSWD: /usr/bin/shutdown
-%wheel ALL=(root) NOPASSWD: /usr/bin/openrc-shutdown --reboot now, /usr/bin/openrc-shutdown --poweroff now
+%wheel ALL=(root) NOPASSWD: /usr/bin/openrc-shutdown -r now, /usr/bin/openrc-shutdown -p now
 %wheel ALL=(root) NOPASSWD: /usr/local/libexec/larbs-root-actions
 SUDOERS
 root_install -o root -g root -m 0440 "$rule_file" /etc/sudoers.d/larbs-power-actions

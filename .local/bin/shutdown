@@ -7,8 +7,8 @@ fi
 
 if [ "$(ps -p 1 -o comm= | tr -d '[:space:]')" = openrc-init ]; then
 	case "$*" in
-		now|-h\ now|--poweroff\ now) exec sudo -n /usr/bin/openrc-shutdown --poweroff now ;;
-		-r\ now|--reboot\ now) exec sudo -n /usr/bin/openrc-shutdown --reboot now ;;
+		now|-h\ now|-p\ now|--poweroff\ now) exec sudo -n /usr/bin/openrc-shutdown -p now ;;
+		-r\ now|--reboot\ now) exec sudo -n /usr/bin/openrc-shutdown -r now ;;
 		*) echo 'OpenRC usage: shutdown [now|-h now|-r now]' >&2; exit 2 ;;
 	esac
 fi

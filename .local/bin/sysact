@@ -6,7 +6,7 @@ pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
 
 wmpid(){ # This function is needed if there are multiple instances of the window manager.
 	tree="$(pstree -ps $$)"
-	tree="${tree#*$WM(}"
+	tree="${tree#*"$WM"(}"
 	echo "${tree%%)*}"
 }
 
@@ -34,7 +34,14 @@ case "$(printf '%b' "$actions" | dmenu -i -p 'Action: ')" in
 	'Exit dwm') kill -TERM "$(wmpid)" ;;
 	'Restart dwm') kill -HUP "$(wmpid)" ;;
 	'Hibernate') slock power-action hibernate ;;
-	'Suspend') slock power-action suspend ;;
+	'Suspend')
+		# slock does not execute trailing command arguments. Lock first, then
+		# suspend through the init-aware helper so the screen remains locked
+		# when the machine wakes.
+		slock &
+		sleep 1
+		run_action 'Suspend' power-action suspend
+		;;
 	'Reboot') run_action 'Reboot' power-action reboot ;;
 	'Shutdown / Power off') run_action 'Shutdown' power-action poweroff ;;
 	'Display off') xset dpms force off ;;
