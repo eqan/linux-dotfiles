@@ -4,6 +4,9 @@
 set -eu
 
 timeout=10
+if [ "$(ps -p 1 -o comm= 2>/dev/null | tr -d '[:space:]')" = openrc-init ]; then
+	timeout=3
+fi
 if [ "${1:-}" = --timeout ]; then
 	[ "$#" -eq 2 ] || { echo "Usage: sudo $0 [--timeout seconds]" >&2; exit 2; }
 	timeout=$2
@@ -59,7 +62,6 @@ import tempfile
 
 path, timeout = sys.argv[1:]
 settings = {
-    "GRUB_DEFAULT": "0",
     "GRUB_TIMEOUT_STYLE": "menu",
     "GRUB_TIMEOUT": timeout,
     "GRUB_GFXMODE": "1280x800,1280x720,1024x768,auto",
@@ -90,6 +92,9 @@ for line in lines:
 for key, value in settings.items():
     if key not in seen:
         output.append(f"{key}={value}\n")
+
+if not re.search(r"^\s*(?:export\s+)?GRUB_DEFAULT\s*=", "".join(output), re.M):
+    output.append("GRUB_DEFAULT=0\n")
 
 mode = os.stat(path).st_mode & 0o777
 fd, temporary = tempfile.mkstemp(prefix=".grub-defaults.", dir=os.path.dirname(path))
@@ -122,13 +127,15 @@ fi
 if ! grub-script-check "$work_dir/grub.cfg" \
 	|| ! grep -q 'set timeout_style=menu' "$work_dir/grub.cfg" \
 	|| ! grep -q "set timeout=$timeout" "$work_dir/grub.cfg" \
-	|| ! grep -q '^[[:space:]]*menuentry ' "$work_dir/grub.cfg"; then
+	|| { ! grep -q '^[[:space:]]*menuentry ' "$work_dir/grub.cfg" \
+		&& { [ -x /etc/grub.d/10_linux ] || ! grep -q -- '--id arch-openrc {' /boot/grub/custom.cfg 2>/dev/null; }; }; then
 	cp -a "$backup_dir/grub-defaults" "$defaults"
 	echo "Generated GRUB config failed its menu checks; restored /etc/default/grub and kept the existing menu. Backup: $backup_dir" >&2
 	exit 1
 fi
 
-if [ -s /boot/vmlinuz-linux-lts ] && ! grep -q 'vmlinuz-linux-lts' "$work_dir/grub.cfg"; then
+if [ -x /etc/grub.d/10_linux ] && [ -s /boot/vmlinuz-linux-lts ] \
+	&& ! grep -q 'vmlinuz-linux-lts' "$work_dir/grub.cfg"; then
 	cp -a "$backup_dir/grub-defaults" "$defaults"
 	echo "The LTS kernel is installed but missing from the generated menu; restored /etc/default/grub and kept the existing menu. Backup: $backup_dir" >&2
 	exit 1
@@ -137,4 +144,4 @@ fi
 chmod 0600 "$work_dir/grub.cfg"
 chown root:root "$work_dir/grub.cfg"
 mv -f "$work_dir/grub.cfg" "$grub_cfg"
-echo "GRUB menu is visible for $timeout seconds. The first entry remains the default; Linux LTS and Windows entries are retained when present. Backup: $backup_dir"
+echo "GRUB menu is visible for $timeout seconds. The existing default entry is retained; Linux and Windows entries are retained when present. Backup: $backup_dir"

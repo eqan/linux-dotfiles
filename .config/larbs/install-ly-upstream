@@ -57,10 +57,10 @@ backup_dir=/var/backups/larbs-x210ai/ly-upstream-$(date +%Y%m%d-%H%M%S)
 changed=0
 
 if [ "$init_name" = openrc-init ]; then
-	command -v rc-update >/dev/null 2>&1 && command -v rc-service >/dev/null 2>&1 || {
+	if ! command -v rc-update >/dev/null 2>&1 || ! command -v rc-service >/dev/null 2>&1; then
 		echo 'OpenRC management commands are missing; Ly was not changed.' >&2
 		exit 1
-	}
+	fi
 	openrc_run=$(command -v openrc-run 2>/dev/null || true)
 	agetty_bin=$(command -v agetty 2>/dev/null || true)
 	init_dir=
@@ -102,7 +102,6 @@ command=$agetty_bin
 command_args_foreground="-nl $binary_target tty1 38400 linux"
 
 depend() {
-	after agetty
 	provide display-manager
 }
 SERVICE

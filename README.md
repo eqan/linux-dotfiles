@@ -172,8 +172,16 @@ and machine-specific login and boot setup.
   applies its settings; rerun
   `sudo ~/.config/larbs/install-ly-upstream` to reapply them. Run
   `sudo ~/.config/larbs/set-console-font` to apply the stock console font
-  without changing GRUB. The separate privileged installer configures
-  the dwm X session and GRUB, including Windows detection.
+  without changing GRUB. On OpenRC, boot service messages are logged to
+  `/var/log/rc.log`, so Ly can appear without status text painting over it.
+  Independent OpenRC services start in parallel, and Ly does not wait for a
+  getty. The unused network-mount service is skipped when `/etc/fstab` has no
+  network shares. The OpenRC GRUB setup defaults to the regular kernel with a 3-second
+  visible menu; both regular and LTS entries start OpenRC. Generated systemd
+  Linux menu entries are disabled, while Windows detection stays enabled.
+  `sudo ~/.config/larbs/configure-openrc-default-boot` saves a full rollback
+  snapshot and prints its restore command. Arch's systemd packages remain
+  installed for required system components.
 
 ## Install
 
@@ -212,15 +220,12 @@ The root-owned boot step stays separate because it writes system boot files.
 The personal GRUB wallpaper is optional and is not redistributed; without it,
 the installer leaves GRUB's existing background setting alone.
 
-If you only need to restore the visible GRUB menu, run
+To repair only the visible GRUB menu, run
 `sudo ~/.config/larbs/configure-grub-menu`. It backs up the current defaults,
-sets a 10-second menu timeout and a lower, 16:10-friendly graphics mode for
-more readable boot text, generates and checks a temporary GRUB config, then
-replaces `/boot/grub/grub.cfg` only after syntax and menu-entry checks pass. The
-mode list falls back through common resolutions to firmware auto detection.
-It does not reinstall the EFI loader or change the default entry, so the
-current Arch entry remains selected unless you choose another option. The
-preflight reports if the timeout is hidden or too short.
+keeps the selected default entry, uses a 3-second timeout under OpenRC (10
+seconds under systemd), and sets a lower, 16:10-friendly graphics mode. It
+validates a temporary GRUB config before replacing the current one. On OpenRC,
+use `configure-openrc-default-boot` to restore or verify the OpenRC-only menu.
 
 OpenRC and systemd both have a supported bootstrap path. The script detects PID 1,
 uses the appropriate service manager, and preserves the other init path in the
@@ -239,11 +244,19 @@ systemd components. `/etc/os-release` therefore correctly continues to identify
 the distribution as Arch Linux. Fastfetch uses the Artix logo as a visual
 OpenRC cue; it does not change the distro identity. The bootstrap uses Ly's
 OpenRC service when PID 1 is OpenRC and its systemd unit/drop-in otherwise.
+Fastfetch labels the setup `Artix-style OpenRC` and lists the host, kernel, init,
+uptime, packages, display, window manager, CPU, GPU, memory, disk, and battery
+beside the Artix logo. This profile label is cosmetic; `/etc/os-release` remains
+Arch Linux because the system changed init systems, not distributions.
 
 `~/.config/larbs/preflight-x210ai` checks the active init path. The OpenRC
 helpers `configure-openrc-core`, `configure-openrc-xorg`, and
 `install-openrc-desktop-services` print rollback commands before changing
-system configuration. Do not remove systemd packages from an Arch installation.
+system configuration. `configure-openrc-default-boot` disables generated
+systemd Linux menu entries after verifying both OpenRC kernel entries, and
+prints a rollback command. This changes the boot choices, not the underlying
+Arch installation or its required systemd libraries. Do not remove systemd
+packages from an Arch installation.
 
 The bootstrap installs Reflector and ranks HTTPS Arch package mirrors from
 France and nearby countries before building AUR packages; this affects pacman

@@ -2,5 +2,27 @@
   "logo": {
     "type": "builtin",
     "source": "artix"
-  }
+  },
+  "display": {
+    "separator": "  "
+  },
+  "modules": [
+    "title",
+    "separator",
+    { "type": "custom", "key": "System profile", "format": "Artix-style OpenRC" },
+    { "type": "custom", "key": "Host", "format": "Lenovo X210Ai" },
+    "kernel",
+    "initSystem",
+    "uptime",
+    "packages",
+    "shell",
+    "display",
+    "wm",
+    "terminal",
+    "cpu",
+    "gpu",
+    "memory",
+    "disk",
+    "battery"
+  ]
 }

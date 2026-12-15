@@ -83,11 +83,10 @@ reconfiguring Ly, run:
 sudo ~/.config/larbs/configure-grub-menu
 ```
 
-This backs up `/etc/default/grub` and the generated config, enables a visible
-10-second menu, selects a lower-resolution fallback sequence for readable
-menu text, validates the new file before installing it, and keeps the existing
-first boot entry as the default. Run the preflight after it to confirm the
-timeout settings.
+This backs up `/etc/default/grub` and the generated config, keeps the selected
+default entry, and validates the new file before installing it. It uses a
+3-second menu timeout under OpenRC and 10 seconds under systemd. Run the
+preflight after it to confirm the timeout settings.
 
 ### OpenRC and systemd
 
@@ -106,10 +105,21 @@ systemd services, and power-profiles-daemon when systemd is PID 1.
 
 Do not remove Arch's systemd packages. OpenRC uses Arch's `systemd-udevd`, and
 official packages may link to systemd libraries or depend on its activation
-interfaces. Keep the systemd GRUB entry as a recovery path. `configure-openrc-core`,
-`configure-openrc-xorg`, and `install-openrc-desktop-services` save backups and
-print rollback commands. Run the read-only `~/.config/larbs/preflight-x210ai`
-after bootstrap to check the branch that matches the running init.
+interfaces. To make OpenRC the default boot path and hide service output behind
+Ly, run `sudo ~/.config/larbs/configure-openrc-default-boot`. It enables OpenRC
+boot logging, parallel startup, and a 3-second GRUB menu; creates regular and
+LTS OpenRC entries; and disables generated systemd Linux entries. It prints a
+rollback command and keeps the Windows menu entry when detected. Ly starts
+without waiting for getty. The unused network-mount service is skipped when
+`/etc/fstab` has no network shares. `/var/log/rc.log` contains boot service output.
+`configure-openrc-core`, `configure-openrc-xorg`, and
+`install-openrc-desktop-services` save backups and print rollback commands.
+Run the read-only `~/.config/larbs/preflight-x210ai` after setup to check the
+active init branch.
+
+Fastfetch shows the Artix logo and an `Artix-style OpenRC` system-profile label,
+plus OpenRC, kernel, CPU, GPU, memory, display, disk, and battery. The profile
+label is a display choice; the installed base distribution remains Arch Linux.
 
 Bootstrap installs Reflector and ranks recently synced HTTPS Arch mirrors from
 France and nearby countries before it builds AUR packages. This speeds pacman
