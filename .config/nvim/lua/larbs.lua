@@ -2,8 +2,9 @@ local M = {}
 
 local api = vim.api
 local terminals = {}
+local selected_terminal
 local panel_win
-local panel_kind
+local panel_wins = {}
 local lf_state
 local html_preview
 local tex_preview_builds = {}
@@ -23,89 +24,362 @@ local function valid_window(win)
 end
 
 local function current_root()
-	if valid_window(panel_win) and panel_kind and terminals[panel_kind] then
-		return terminals[panel_kind].root or vim.fn.getcwd()
+	local buf = api.nvim_get_current_buf()
+	for _, entry in ipairs(terminals) do
+		if entry.buf == buf and entry.root then
+			return entry.root
+		end
 	end
-	return project_root(api.nvim_get_current_buf())
+	return project_root(buf)
 end
 
 local function job_running(job)
 	return job and job > 0 and vim.fn.jobwait({ job }, 0)[1] == -1
 end
 
-local function open_panel()
-	if valid_window(panel_win) then
-		return panel_win
+local function running_terminals()
+	local active = {}
+	for _, entry in ipairs(terminals) do
+		if job_running(entry.job) then
+			active[#active + 1] = entry
+		end
+	end
+	return active
+end
+
+local function update_terminal_winbars()
+	local active = running_terminals()
+	local visible_count = 0
+	for _, win in ipairs(panel_wins) do
+		if valid_window(win) then
+			visible_count = visible_count + 1
+		end
+	end
+	local view_label = visible_count > 1 and "Split view" or "Single view"
+	local positions = {}
+	for index, entry in ipairs(active) do
+		positions[entry] = index
 	end
 
-	vim.cmd("botright 15new")
+	for _, entry in ipairs(terminals) do
+		if api.nvim_buf_is_valid(entry.buf) then
+			local index = positions[entry]
+			local label
+			if index then
+				local key = index <= 9 and ("Alt+" .. index) or (index == 10 and "Alt+0" or "no direct key")
+				label = (" Terminal %d/%d | %s | %s "):format(index, #active, view_label, key)
+			else
+				label = " Terminal exited | close with :q "
+			end
+			for _, win in ipairs(vim.fn.win_findbuf(entry.buf)) do
+				if valid_window(win) then
+					vim.wo[win].winbar = label
+				end
+			end
+		end
+	end
+end
+
+local function start_terminal_in_window(win, root, command)
+	local previous_buf = api.nvim_win_get_buf(win)
+	local buf = api.nvim_create_buf(false, true)
+	api.nvim_win_set_buf(win, buf)
+	api.nvim_set_current_win(win)
+	vim.bo[buf].bufhidden = "hide"
+	vim.bo[buf].swapfile = false
+
+	local entry = {
+		buf = buf,
+		root = root,
+	}
+	entry.view = { mode = "single", entries = { entry } }
+	local job = vim.fn.termopen(command or { vim.o.shell }, {
+		cwd = root,
+		on_exit = function(job_id)
+			vim.schedule(function()
+				if entry.job ~= job_id then
+					return
+				end
+				update_terminal_winbars()
+			end)
+		end,
+	})
+	if job <= 0 then
+		api.nvim_win_set_buf(win, previous_buf)
+		return nil
+	end
+	entry.job = job
+	terminals[#terminals + 1] = entry
+	update_terminal_winbars()
+	return entry
+end
+
+local function visible_panel_windows()
+	local visible = {}
+	for _, win in ipairs(panel_wins) do
+		if valid_window(win) then
+			visible[#visible + 1] = win
+		end
+	end
+	panel_wins = visible
+	if not valid_window(panel_win) then
+		panel_win = visible[1]
+	end
+	return visible
+end
+
+local function is_panel_window(win)
+	for _, candidate in ipairs(visible_panel_windows()) do
+		if win == candidate then
+			return true
+		end
+	end
+	return false
+end
+
+local function panel_target_window()
+	local visible = visible_panel_windows()
+	if #visible == 0 then
+		return nil
+	end
+	local current = api.nvim_get_current_win()
+	if is_panel_window(current) then
+		return current
+	end
+	return panel_win or visible[1]
+end
+
+local function set_panel_window_options(win)
+	vim.wo[win].winfixheight = true
+	vim.wo[win].winfixwidth = false
+	vim.wo[win].number = false
+	vim.wo[win].relativenumber = false
+	vim.wo[win].signcolumn = "no"
+end
+
+local function open_panel()
+	local visible = visible_panel_windows()
+	if #visible > 0 then
+		return panel_win or visible[1]
+	end
+
+	vim.cmd("botright 15split")
 	panel_win = api.nvim_get_current_win()
-	vim.wo[panel_win].winfixheight = true
-	vim.wo[panel_win].number = false
-	vim.wo[panel_win].relativenumber = false
-	vim.wo[panel_win].signcolumn = "no"
+	panel_wins = { panel_win }
+	set_panel_window_options(panel_win)
 	return panel_win
 end
 
 local function hide_panel()
-	if valid_window(panel_win) then
-		local tab = api.nvim_win_get_tabpage(panel_win)
-		if #api.nvim_tabpage_list_wins(tab) > 1 then
-			api.nvim_win_close(panel_win, true)
-		else
-			api.nvim_win_set_buf(panel_win, api.nvim_create_buf(true, false))
+	local visible = visible_panel_windows()
+	for index = #visible, 1, -1 do
+		local win = visible[index]
+		if valid_window(win) then
+			local tab = api.nvim_win_get_tabpage(win)
+			if #api.nvim_tabpage_list_wins(tab) > 1 then
+				api.nvim_win_close(win, true)
+			else
+				api.nvim_win_set_buf(win, api.nvim_create_buf(true, false))
+			end
 		end
 	end
-	panel_win, panel_kind = nil, nil
+	panel_win, panel_wins = nil, {}
 end
 
-local function show_terminal(kind, command)
-	local entry = terminals[kind]
-	local current_buf = valid_window(panel_win) and api.nvim_win_get_buf(panel_win) or nil
-	local root = current_root()
-	if entry and job_running(entry.job) then
-		root = entry.root or root
+local function collapse_panel_to(win)
+	local visible = visible_panel_windows()
+	for _, other_win in ipairs(visible) do
+		if other_win ~= win and valid_window(other_win) then
+			api.nvim_win_close(other_win, true)
+		end
+	end
+	panel_win, panel_wins = win, { win }
+	set_panel_window_options(win)
+	api.nvim_set_current_win(win)
+end
+
+local function terminal_for_buffer(buf)
+	for _, entry in ipairs(terminals) do
+		if entry.buf == buf and job_running(entry.job) then
+			return entry
+		end
+	end
+end
+
+local function show_terminal(entry)
+	if not entry or not job_running(entry.job) then
+		return false
 	end
 
-	if valid_window(panel_win) and current_buf == (entry and entry.buf) and job_running(entry.job) then
-		api.nvim_set_current_win(panel_win)
+	local view_entries = {}
+	if entry.view and entry.view.mode == "split" then
+		for _, member in ipairs(entry.view.entries) do
+			if job_running(member.job) then
+				view_entries[#view_entries + 1] = member
+			end
+		end
+	end
+
+	if #view_entries < 2 then
+		entry.view = { mode = "single", entries = { entry } }
+		local win = panel_target_window() or open_panel()
+		collapse_panel_to(win)
+		api.nvim_win_set_buf(win, entry.buf)
+		selected_terminal = entry
+		update_terminal_winbars()
 		vim.cmd("startinsert")
+		return true
+	end
+
+	local wins = visible_panel_windows()
+	if #wins == 0 then
+		wins = { open_panel() }
+	end
+	if #wins == 1 then
+		local first_win = wins[1]
+		api.nvim_set_current_win(first_win)
+		vim.cmd("rightbelow vsplit")
+		local second_win = api.nvim_get_current_win()
+		set_panel_window_options(second_win)
+		wins = { first_win, second_win }
+	elseif #wins > 2 then
+		for index = #wins, 3, -1 do
+			api.nvim_win_close(wins[index], true)
+		end
+		wins = { wins[1], wins[2] }
+	end
+
+	panel_win, panel_wins = wins[1], wins
+	set_panel_window_options(wins[1])
+	set_panel_window_options(wins[2])
+	api.nvim_win_set_buf(wins[1], view_entries[1].buf)
+	api.nvim_win_set_buf(wins[2], view_entries[2].buf)
+	local selected_win = view_entries[1] == entry and wins[1] or wins[2]
+	selected_terminal = entry
+	api.nvim_set_current_win(selected_win)
+	update_terminal_winbars()
+	vim.cmd("startinsert")
+	return true
+end
+
+local function open_terminal_session()
+	local root = current_root()
+	local win = panel_target_window() or open_panel()
+	collapse_panel_to(win)
+	local entry = start_terminal_in_window(win, root)
+	if not entry then
+		vim.notify("Could not start terminal", vim.log.levels.ERROR)
+		return
+	end
+	selected_terminal = entry
+	api.nvim_set_current_win(win)
+	update_terminal_winbars()
+	vim.cmd("startinsert")
+end
+
+local function split_terminal_panel()
+	local visible = visible_panel_windows()
+	if #visible >= 2 then
+		vim.notify("Terminal panel already has two panes", vim.log.levels.INFO)
 		return
 	end
 
-	local win = open_panel()
-	panel_win, panel_kind = win, kind
-	if entry and entry.buf and api.nvim_buf_is_valid(entry.buf) and job_running(entry.job) then
-		api.nvim_win_set_buf(win, entry.buf)
-	else
-		local buf = api.nvim_create_buf(false, true)
-		api.nvim_win_set_buf(win, buf)
-		vim.bo[buf].bufhidden = "hide"
-		vim.bo[buf].swapfile = false
-		local job = vim.fn.termopen(command, {
-			cwd = root,
-		})
-		if job <= 0 then
-			vim.notify("Could not start " .. kind .. " terminal", vim.log.levels.ERROR)
-			hide_panel()
-			return
+	local win = panel_target_window() or open_panel()
+	local entry = terminal_for_buffer(api.nvim_win_get_buf(win))
+	if not entry or not job_running(entry.job) then
+		entry = selected_terminal
+		if not entry or not job_running(entry.job) then
+			local active = running_terminals()
+			entry = active[#active]
 		end
-		terminals[kind] = { buf = buf, job = job, root = root }
-		if entry and entry.buf and api.nvim_buf_is_valid(entry.buf) and not api.nvim_buf_is_loaded(entry.buf) then
-			api.nvim_buf_delete(entry.buf, { force = true })
+		if entry then
+			api.nvim_win_set_buf(win, entry.buf)
+		else
+			entry = start_terminal_in_window(win, current_root())
+			if not entry then
+				hide_panel()
+				vim.notify("Could not start terminal", vim.log.levels.ERROR)
+				return
+			end
 		end
 	end
+	selected_terminal = entry
 
 	api.nvim_set_current_win(win)
+	vim.cmd("rightbelow vsplit")
+	local split_win = api.nvim_get_current_win()
+	panel_wins[#panel_wins + 1] = split_win
+	set_panel_window_options(split_win)
+	local split_entry = start_terminal_in_window(split_win, entry.root or current_root())
+	if not split_entry then
+		api.nvim_win_close(split_win, true)
+		visible_panel_windows()
+		api.nvim_set_current_win(win)
+		vim.notify("Could not start split terminal", vim.log.levels.ERROR)
+		return
+	end
+	selected_terminal = split_entry
+	local old_view = entry.view
+	if old_view and old_view.mode == "split" then
+		for _, member in ipairs(old_view.entries) do
+			if member ~= entry and member.view == old_view then
+				member.view = { mode = "single", entries = { member } }
+			end
+		end
+	end
+	local split_view = { mode = "split", entries = { entry, split_entry } }
+	entry.view, split_entry.view = split_view, split_view
+	update_terminal_winbars()
 	vim.cmd("startinsert")
 end
 
 local function toggle_terminal()
-	if valid_window(panel_win) and panel_kind == "shell" then
+	if #visible_panel_windows() > 0 then
 		hide_panel()
 		return
 	end
-	show_terminal("shell", { vim.o.shell })
+	local entry = selected_terminal
+	if not entry or not job_running(entry.job) then
+		local active = running_terminals()
+		entry = active[#active]
+	end
+	if entry then
+		show_terminal(entry)
+	else
+		open_terminal_session()
+	end
+end
+
+local function focus_terminal(index)
+	local active = running_terminals()
+	local entry = active[index]
+	if not entry then
+		vim.notify(("Terminal %d is not open (%d running)"):format(index, #active), vim.log.levels.INFO)
+		return
+	end
+	show_terminal(entry)
+end
+
+local function cycle_terminal_session(direction)
+	local active = running_terminals()
+	if #active == 0 then
+		vim.notify("No running terminal sessions", vim.log.levels.INFO)
+		return
+	end
+
+	local current = terminal_for_buffer(api.nvim_get_current_buf()) or selected_terminal
+	local current_index
+	for index, entry in ipairs(active) do
+		if entry == current then
+			current_index = index
+			break
+		end
+	end
+	if not current_index then
+		current_index = direction > 0 and 0 or 1
+	end
+	local next_index = ((current_index - 1 + direction) % #active) + 1
+	show_terminal(active[next_index])
 end
 
 local function close_lf_sidebar()
@@ -271,6 +545,120 @@ local function open_html_preview(url)
 	})
 	if job <= 0 then
 		vim.notify("Could not open the HTML preview in the default browser", vim.log.levels.ERROR)
+	end
+end
+
+local function compile_markdown_preview(entry, open_viewer)
+	if not entry.enabled then
+		return
+	end
+	local required = { "compiler", "lowdown", "groff", "zathura" }
+	for _, command in ipairs(required) do
+		if vim.fn.executable(command) ~= 1 then
+			vim.notify("Markdown PDF preview needs " .. table.concat(required, ", "), vim.log.levels.ERROR)
+			return
+		end
+	end
+
+	entry.open_viewer = entry.open_viewer or open_viewer
+	if entry.running then
+		entry.pending = true
+		return
+	end
+
+	local file = entry.file
+	local pdf = file:gsub("%.[^%.]+$", ".pdf")
+	entry.running = true
+	entry.pending = false
+	local ok, job = pcall(vim.system, { "compiler", file }, {
+		cwd = vim.fs.dirname(file),
+		text = true,
+	}, function(result)
+		vim.schedule(function()
+			if markdown_preview_builds[file] ~= entry or not entry.enabled then
+				return
+			end
+			entry.running = false
+			entry.job = nil
+
+			if result.code ~= 0 or vim.fn.filereadable(pdf) ~= 1 then
+				local detail = vim.trim((result.stderr or "") ~= "" and result.stderr or result.stdout or "")
+				vim.notify("Markdown-to-PDF conversion failed" .. (detail ~= "" and (":\n" .. detail) or ""), vim.log.levels.ERROR)
+			else
+				if entry.open_viewer then
+					arrange_preview_side_by_side()
+					local viewer = vim.fn.jobstart({ "zathura", pdf }, {
+						detach = true,
+						stdout = "null",
+						stderr = "null",
+					})
+					if viewer <= 0 then
+						vim.notify("Could not open the Markdown PDF in Zathura", vim.log.levels.ERROR)
+					else
+						entry.open_viewer = false
+						entry.viewer_opened = true
+						vim.notify("Live Markdown preview ready; save to rebuild the PDF")
+					end
+				end
+			end
+
+			if entry.pending then
+				entry.pending = false
+				compile_markdown_preview(entry, false)
+			end
+		end)
+	end)
+	if not ok then
+		entry.running = false
+		vim.notify("Could not start Markdown conversion: " .. tostring(job), vim.log.levels.ERROR)
+		return
+	end
+	entry.job = job
+end
+
+local function start_markdown_preview(buf, file)
+	local entry = markdown_preview_builds[file]
+	if not entry then
+		entry = { buf = buf, file = file, enabled = true, open_viewer = true }
+		markdown_preview_builds[file] = entry
+	else
+		entry.buf = buf
+	end
+	vim.notify("Building live Markdown PDF preview; save to rebuild it")
+	compile_markdown_preview(entry, not entry.viewer_opened)
+end
+
+local function schedule_markdown_preview_rebuild(buf)
+	local file = vim.fn.fnamemodify(api.nvim_buf_get_name(buf), ":p")
+	local entry = markdown_preview_builds[file]
+	if not entry or not entry.enabled then
+		return
+	end
+	if entry.ignore_save_once then
+		entry.ignore_save_once = false
+		return
+	end
+	entry.buf = buf
+	entry.save_revision = (entry.save_revision or 0) + 1
+	local revision = entry.save_revision
+	vim.defer_fn(function()
+		if markdown_preview_builds[file] == entry and entry.enabled
+			and entry.save_revision == revision then
+			compile_markdown_preview(entry, false)
+		end
+	end, 350)
+end
+
+local function stop_markdown_preview(file, silent)
+	local entry = markdown_preview_builds[file]
+	if not entry then
+		return
+	end
+	entry.enabled = false
+	entry.save_revision = (entry.save_revision or 0) + 1
+	markdown_preview_builds[file] = nil
+	if not silent then
+		vim.notify("Stopped live Markdown preview")
 	end
 end
 
@@ -447,47 +835,14 @@ local function preview_current_file()
 			return
 		end
 		if vim.bo[buf].modified then
+			local key = vim.fn.fnamemodify(file, ":p")
+			local entry = markdown_preview_builds[key]
+			if entry then
+				entry.ignore_save_once = true
+			end
 			vim.cmd("write")
 		end
-		if vim.fn.executable("compiler") ~= 1 or vim.fn.executable("lowdown") ~= 1
-			or vim.fn.executable("groff") ~= 1 or vim.fn.executable("zathura") ~= 1 then
-			vim.notify("Markdown PDF preview needs compiler, lowdown, groff, and zathura", vim.log.levels.ERROR)
-			return
-		end
-
-		if markdown_preview_builds[file] then
-			vim.notify("Markdown PDF preview is already building")
-			return
-		end
-		markdown_preview_builds[file] = true
-
-		local pdf = file:gsub("%.[^%.]+$", ".pdf")
-		local ok, err = pcall(vim.system, { "compiler", file }, {
-			cwd = vim.fs.dirname(file),
-			text = true,
-		}, function(result)
-			vim.schedule(function()
-				markdown_preview_builds[file] = nil
-				if result.code ~= 0 or vim.fn.filereadable(pdf) ~= 1 then
-					local detail = vim.trim((result.stderr or "") ~= "" and result.stderr or result.stdout or "")
-					vim.notify("Markdown-to-PDF conversion failed" .. (detail ~= "" and (":\n" .. detail) or ""), vim.log.levels.ERROR)
-					return
-				end
-				arrange_preview_side_by_side()
-				local job = vim.fn.jobstart({ "zathura", pdf }, {
-					detach = true,
-					stdout = "null",
-					stderr = "null",
-				})
-				if job <= 0 then
-					vim.notify("Could not open the Markdown PDF in Zathura", vim.log.levels.ERROR)
-				end
-			end)
-		end)
-		if not ok then
-			markdown_preview_builds[file] = nil
-			vim.notify("Could not start Markdown PDF conversion: " .. tostring(err), vim.log.levels.ERROR)
-		end
+		start_markdown_preview(buf, vim.fn.fnamemodify(file, ":p"))
 		return
 	end
 
@@ -519,13 +874,18 @@ local function preview_current_file()
 end
 
 local function is_auxiliary_window(win)
-	if win == panel_win or (lf_state and win == lf_state.win) then
+	if is_panel_window(win) or (lf_state and win == lf_state.win) then
 		return true
 	end
 	if not valid_window(win) then
 		return false
 	end
 	local buf = api.nvim_win_get_buf(win)
+	for _, entry in ipairs(terminals) do
+		if entry.buf == buf then
+			return true
+		end
+	end
 	return api.nvim_get_option_value("filetype", { buf = buf }) == "magit"
 end
 
@@ -536,6 +896,14 @@ local function has_main_window()
 		end
 	end
 	return false
+end
+
+local function stop_terminal_jobs()
+	for _, entry in ipairs(terminals) do
+		if job_running(entry.job) then
+			vim.fn.jobstop(entry.job)
+		end
+	end
 end
 
 local function quit_after_last_main_window_closed()
@@ -554,12 +922,8 @@ local function quit_after_last_main_window_closed()
 		end
 		vim.fn.delete(state.selection)
 	end
-	for _, entry in pairs(terminals) do
-		if entry.job and job_running(entry.job) then
-			vim.fn.jobstop(entry.job)
-		end
-	end
-	panel_win, panel_kind = nil, nil
+	stop_terminal_jobs()
+	panel_win, panel_wins = nil, {}
 
 	local ok = pcall(vim.cmd, "qa")
 	if not ok then
@@ -575,18 +939,41 @@ function M.setup()
 	vim.keymap.set("i", "<C-s>", "<C-o>:update<CR>", { desc = "Save current file" })
 
 	vim.api.nvim_create_user_command("ToggleTerminal", toggle_terminal, { force = true })
+	vim.api.nvim_create_user_command("TermSplit", open_terminal_session, { force = true })
+	vim.api.nvim_create_user_command("TermVSplit", split_terminal_panel, { force = true })
 	vim.api.nvim_create_user_command("LfSidebar", toggle_lf_sidebar, { force = true })
 	vim.api.nvim_create_user_command("HtmlPreview", toggle_html_preview, { force = true })
 	vim.api.nvim_create_user_command("HtmlPreviewStop", function() stop_html_preview(false) end, { force = true })
+	vim.api.nvim_create_user_command("MarkdownPreviewStop", function()
+		local file = vim.fn.fnamemodify(api.nvim_buf_get_name(api.nvim_get_current_buf()), ":p")
+		stop_markdown_preview(file, false)
+	end, { force = true })
 
-	vim.keymap.set("n", "<M-t>", toggle_terminal, { desc = "Toggle terminal panel" })
+	vim.keymap.set("n", "<M-`>", toggle_terminal, { desc = "Toggle terminal panel" })
+	vim.keymap.set("n", "<M-T>", open_terminal_session, { desc = "Open single-pane terminal session" })
+	vim.keymap.set("n", "<M-S>", split_terminal_panel, { desc = "Split terminal panel" })
 	vim.keymap.set("n", "<M-g>", toggle_magit, { desc = "Toggle Git review" })
-	vim.keymap.set("n", "<M-e>", toggle_lf_sidebar, { desc = "Toggle LF file sidebar" })
-	vim.keymap.set("n", "<M-n>", toggle_lf_sidebar, { desc = "Toggle LF file sidebar" })
+	vim.keymap.set("n", "<M-b>", toggle_lf_sidebar, { desc = "Toggle LF file sidebar" })
 	vim.keymap.set("n", "<M-p>", preview_current_file, { desc = "Preview current document" })
-	vim.keymap.set("t", "<M-t>", toggle_terminal, { desc = "Toggle terminal panel" })
-	vim.keymap.set("t", "<M-e>", close_lf_sidebar, { desc = "Close LF file sidebar" })
-	vim.keymap.set("t", "<M-n>", close_lf_sidebar, { desc = "Close LF file sidebar" })
+	vim.keymap.set("t", "<M-`>", toggle_terminal, { desc = "Toggle terminal panel" })
+	vim.keymap.set("t", "<M-T>", open_terminal_session, { desc = "Open single-pane terminal session" })
+	vim.keymap.set("t", "<M-S>", split_terminal_panel, { desc = "Split terminal panel" })
+	vim.keymap.set("t", "<M-b>", close_lf_sidebar, { desc = "Close LF file sidebar" })
+	for _, direction in ipairs({ "h", "l" }) do
+		vim.keymap.set("t", "<C-" .. direction .. ">", "<C-\\><C-n><C-w>" .. direction, {
+			desc = direction == "h" and "Move to left Neovim split" or "Move to right Neovim split",
+		})
+	end
+	vim.keymap.set("t", "<C-j>", function() cycle_terminal_session(1) end, { desc = "Next terminal session" })
+	vim.keymap.set("t", "<C-k>", function() cycle_terminal_session(-1) end, { desc = "Previous terminal session" })
+	for index = 1, 9 do
+		local terminal_index = index
+		local key = "<M-" .. index .. ">"
+		vim.keymap.set("n", key, function() focus_terminal(terminal_index) end, { desc = "Show terminal session " .. index })
+		vim.keymap.set("t", key, function() focus_terminal(terminal_index) end, { desc = "Show terminal session " .. index })
+	end
+	vim.keymap.set("n", "<M-0>", function() focus_terminal(10) end, { desc = "Show terminal session 10" })
+	vim.keymap.set("t", "<M-0>", function() focus_terminal(10) end, { desc = "Show terminal session 10" })
 
 	local reload_group = vim.api.nvim_create_augroup("larbs_nvim_external_reload", { clear = true })
 	vim.api.nvim_create_autocmd({ "BufEnter", "FocusGained" }, {
@@ -595,6 +982,19 @@ function M.setup()
 	})
 
 	local tex_preview_group = api.nvim_create_augroup("larbs_nvim_tex_live_preview", { clear = true })
+	local markdown_preview_group = api.nvim_create_augroup("larbs_nvim_markdown_live_preview", { clear = true })
+	api.nvim_create_autocmd("BufWritePost", {
+		group = markdown_preview_group,
+		callback = function(args)
+			schedule_markdown_preview_rebuild(args.buf)
+		end,
+	})
+	api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, {
+		group = markdown_preview_group,
+		callback = function(args)
+			stop_markdown_preview(vim.fn.fnamemodify(args.file, ":p"), true)
+		end,
+	})
 	api.nvim_create_autocmd("BufWritePost", {
 		group = tex_preview_group,
 		pattern = "*.tex",
@@ -609,12 +1009,17 @@ function M.setup()
 	api.nvim_create_autocmd("WinClosed", {
 		group = lifecycle_group,
 		callback = function()
-			vim.schedule(quit_after_last_main_window_closed)
+			vim.schedule(function()
+				visible_panel_windows()
+				update_terminal_winbars()
+				quit_after_last_main_window_closed()
+			end)
 		end,
 	})
 	api.nvim_create_autocmd("VimLeavePre", {
 		group = lifecycle_group,
 		callback = function()
+			stop_terminal_jobs()
 			stop_html_preview(true)
 		end,
 	})

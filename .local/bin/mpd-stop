@@ -1,0 +1,17 @@
+#!/bin/sh
+# Stop only this user's on-demand MPD process.
+
+set -eu
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+if [ "$pid1" = systemd ]; then
+	exec systemctl --user stop mpd.service
+fi
+
+if ! pgrep -u "$(id -u)" -x mpd >/dev/null 2>&1; then
+	echo 'MPD is not running.'
+	exit 0
+fi
+if command -v mpc >/dev/null 2>&1 && mpc status >/dev/null 2>&1; then
+	mpc stop >/dev/null 2>&1 || true
+fi
+pkill -TERM -u "$(id -u)" -x mpd

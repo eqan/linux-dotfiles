@@ -60,7 +60,13 @@ os.chmod(temporary, 0o600)
 os.replace(temporary, path)
 PY
 
-systemctl enable --now cronie.service
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+if [ "$pid1" = openrc-init ]; then
+	rc-update add cronie default
+	rc-service cronie start
+else
+	systemctl enable --now cronie.service
+fi
 timeshift --check --scripted
 
 "$repo_dir/install-timeshift-pruning"

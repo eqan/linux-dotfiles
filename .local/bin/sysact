@@ -2,10 +2,7 @@
 
 # A dmenu wrapper script for system functions.
 export WM="dwm"
-case "$(readlink -f /sbin/init)" in
-	*systemd*) ctl='systemctl' ;;
-	*) ctl='loginctl' ;;
-esac
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
 
 wmpid(){ # This function is needed if there are multiple instances of the window manager.
 	tree="$(pstree -ps $$)"
@@ -30,14 +27,16 @@ run_action(){
 	fi
 }
 
-case "$(printf 'Lock\nExit dwm\nRestart dwm\nHibernate\nReboot\nShutdown / Power off\nSuspend\nDisplay off' | dmenu -i -p 'Action: ')" in
+actions='Lock\nExit dwm\nRestart dwm\nReboot\nShutdown / Power off\nSuspend\nDisplay off'
+[ "$pid1" = openrc-init ] || actions='Lock\nExit dwm\nRestart dwm\nHibernate\nReboot\nShutdown / Power off\nSuspend\nDisplay off'
+case "$(printf '%b' "$actions" | dmenu -i -p 'Action: ')" in
 	'Lock') lock ;;
 	'Exit dwm') kill -TERM "$(wmpid)" ;;
 	'Restart dwm') kill -HUP "$(wmpid)" ;;
-	'Hibernate') slock "$ctl" hibernate ;;
-	'Suspend') slock "$ctl" suspend ;;
-	'Reboot') run_action 'Reboot' sudo -n /usr/bin/shutdown --reboot now ;;
-	'Shutdown / Power off') run_action 'Shutdown' sudo -n /usr/bin/shutdown now ;;
+	'Hibernate') slock power-action hibernate ;;
+	'Suspend') slock power-action suspend ;;
+	'Reboot') run_action 'Reboot' power-action reboot ;;
+	'Shutdown / Power off') run_action 'Shutdown' power-action poweroff ;;
 	'Display off') xset dpms force off ;;
 	*) exit 1 ;;
 esac

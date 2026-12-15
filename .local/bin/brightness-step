@@ -1,5 +1,5 @@
 #!/bin/sh
-# Adjust the active session's panel backlight through systemd-logind.
+# Adjust the active session's backlight through logind or the OpenRC root helper.
 
 set -eu
 
@@ -29,12 +29,19 @@ for device in /sys/class/backlight/*; do
 		/org/freedesktop/login1/session/auto \
 		org.freedesktop.login1.Session SetBrightness \
 		ssu backlight "$name" "$target" 2>&1); then
-		notify-send -u critical 'Brightness change failed' "$output" 2>/dev/null || :
-		exit 1
+		if ! sudo -n /usr/local/libexec/larbs-root-actions step "$direction"; then
+			notify-send -u critical 'Brightness change failed' "$output" 2>/dev/null || :
+			exit 1
+		fi
 	fi
 	pkill -RTMIN+23 -x dwmblocks 2>/dev/null || :
 	exit 0
 done
+
+if sudo -n /usr/local/libexec/larbs-root-actions step "$direction"; then
+	pkill -RTMIN+23 -x dwmblocks 2>/dev/null || :
+	exit 0
+fi
 
 notify-send -u critical 'Brightness change failed' 'No panel backlight device was found.' 2>/dev/null || :
 exit 1

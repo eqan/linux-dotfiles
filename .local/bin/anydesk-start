@@ -1,5 +1,5 @@
 #!/bin/sh
 set -eu
 
-sudo systemctl start anydesk.service
+"$HOME/.local/bin/larbs-service" start anydesk.service
 exec /usr/bin/anydesk "$@"

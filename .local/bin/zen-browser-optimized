@@ -1,6 +1,5 @@
 #!/bin/sh
-# Route Zen's native file dialogs through the XDG portal on the systemd user
-# bus, even when dwm was started with the old private D-Bus session.
+# Route Zen's native file dialogs through the desktop D-Bus session and XDG portal.
 if [ -x "$HOME/.config/larbs/install-zen-mods" ]; then
 	"$HOME/.config/larbs/install-zen-mods" --ensure
 fi

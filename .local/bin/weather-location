@@ -1,0 +1,110 @@
+#!/bin/sh
+# Resolve an approximate city from the public IP and cache it for an hour.
+
+set -u
+
+home=${HOME:?}
+cache_root=${XDG_CACHE_HOME:-$home/.cache}/larbs/weather
+cache=$cache_root/location.json
+system_location=/run/larbs-weather-location
+ttl=3600
+mkdir -p "$cache_root"
+
+valid_location() {
+	jq -e '
+		(.latitude | type == "number") and (.longitude | type == "number") and
+		(.city | type == "string") and (.timezone | type == "string")
+	' "$1" >/dev/null 2>&1
+}
+
+fresh_file() {
+	file=$1
+	[ -r "$file" ] && valid_location "$file" || return 1
+	modified=$(date -r "$file" +%s 2>/dev/null || printf 0)
+	[ $(( $(date +%s) - modified )) -lt "$ttl" ]
+}
+
+fallback='{"city":"Paris","timezone":"Europe/Paris","latitude":48.8566,"longitude":2.3522,"fallback":true}'
+
+resolve_ipv4() {
+	timeout 12 getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
+}
+
+curl_resolved() {
+	url=$1
+	shift
+	host=${url#https://}
+	host=${host%%/*}
+	ip=$(resolve_ipv4 "$host" || :)
+	if [ -n "$ip" ]; then
+		curl --resolve "$host:443:$ip" "$@" "$url"
+	else
+		curl "$@" "$url"
+	fi
+}
+
+if [ "${1:-}" != --resolve ] && [ "${1:-}" != --refresh ] && fresh_file "$system_location"; then
+	cat "$system_location"
+	exit 0
+fi
+if [ "${1:-}" != --resolve ] && [ "${1:-}" != --refresh ] && fresh_file "$cache"; then
+	cat "$cache"
+	exit 0
+fi
+
+if [ "${1:-}" != --resolve ] && [ "${1:-}" != --refresh ]; then
+	setsid -f "$0" --refresh >/dev/null 2>&1 </dev/null
+	if [ -r "$system_location" ] && valid_location "$system_location"; then
+		cat "$system_location"
+	elif [ -r "$cache" ] && valid_location "$cache"; then
+		cat "$cache"
+	else
+		printf '%s\n' "$fallback"
+	fi
+	exit 0
+fi
+
+if [ "${1:-}" = --resolve ] || [ "${1:-}" = --refresh ]; then
+	lock=$cache_root/location.lock
+	if mkdir "$lock" 2>/dev/null; then
+		trap 'rmdir "$lock" 2>/dev/null || true' EXIT HUP INT TERM
+		raw=$cache_root/.location.$$
+		result=$cache_root/.resolved.$$
+		trap 'rm -f "$raw" "$result"; rmdir "$lock" 2>/dev/null || true' EXIT HUP INT TERM
+		geo=$(curl_resolved https://ipapi.co/json/ -fsS --connect-timeout 8 --max-time 15 2>/dev/null || :)
+		if printf '%s' "$geo" | jq -e '(.latitude | type == "number") and (.longitude | type == "number")' >/dev/null 2>&1; then
+			printf '%s' "$geo" | jq -c '
+				{city:(.city // .region // .country_name // "Unknown"),
+				 timezone:(.timezone // "Europe/Paris"),latitude:.latitude,
+				 longitude:.longitude,fallback:false}
+			' > "$result"
+		else
+			geo=$(curl_resolved 'https://ipwho.is/?fields=success,city,latitude,longitude,timezone' \
+				-fsS --connect-timeout 8 --max-time 15 2>/dev/null || :)
+			if printf '%s' "$geo" | jq -e '.success == true and (.latitude | type == "number") and (.longitude | type == "number")' >/dev/null 2>&1; then
+				printf '%s' "$geo" | jq -c '
+					{city:(.city // "Unknown"),timezone:(.timezone.id // "Europe/Paris"),
+					 latitude:.latitude,longitude:.longitude,fallback:false}
+				' > "$result"
+			fi
+		fi
+		if valid_location "$result"; then
+			mv -f "$result" "$cache"
+		elif [ ! -s "$cache" ]; then
+			printf '%s\n' "$fallback" > "$raw"
+			mv -f "$raw" "$cache"
+		else
+		touch "$cache"
+		fi
+		pkill -RTMIN+25 -x dwmblocks 2>/dev/null || true
+		rm -f "$raw" "$result"
+	fi
+fi
+
+if fresh_file "$system_location"; then
+	cat "$system_location"
+elif [ -r "$cache" ] && valid_location "$cache"; then
+	cat "$cache"
+else
+	printf '%s\n' "$fallback"
+fi

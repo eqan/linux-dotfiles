@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Stop detached AI coding-agent processes for the current user.
+# Processes with a controlling terminal are deliberately left alone.
+
+set -u
+
+dry_run=0
+case "${1:-}" in
+    "") ;;
+    -n|--dry-run) dry_run=1 ;;
+    -h|--help)
+        printf 'Usage: stop-ai-agents [--dry-run]\n'
+        printf 'Stop recognized background AI coding agents owned by this user.\n'
+        exit 0
+        ;;
+    *)
+        printf 'Usage: stop-ai-agents [--dry-run]\n' >&2
+        exit 2
+        ;;
+esac
+
+is_agent() {
+    local comm=$1 args=$2
+
+    case "$comm" in
+        codex|codex-code-mode|claude|claude-code|gemini|aider|aider-chat|opencode|goose|goose-cli|amp|cursor-agent|cline|continue|cn)
+            return 0
+            ;;
+    esac
+
+    case "$args" in
+        *node_modules/@openai/codex/*|*node_modules/@anthropic-ai/claude-code/*|*node_modules/@google/gemini-cli/*|*node_modules/opencode-ai/opencode/*|*node_modules/@continuedev/cli/*|*node_modules/@sourcegraph/amp/*|*node_modules/@cline/*|*node_modules/cline/*|*node_modules/@block/goose-cli/*|*aider/__main__.py*|*"-m aider"*)
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+get_background_agent() {
+    local pid=$1 row state tty comm args
+    row=$(ps -p "$pid" -ww -o stat=,tty=,comm=,args= 2>/dev/null) || return 1
+    read -r state tty comm args <<< "$row"
+    [[ ${state:-} != *Z && ${tty:-} == '?' ]] && is_agent "${comm:-}" "${args:-}"
+}
+
+uid=$(id -u)
+pids=()
+printf 'Background AI agents for user %s:\n' "$(id -un)"
+printf '%-8s %-18s %s\n' PID PROCESS COMMAND
+
+while read -r pid tty comm args; do
+    [[ ${pid:-} =~ ^[0-9]+$ && ${tty:-} == '?' ]] || continue
+    is_agent "${comm:-}" "${args:-}" || continue
+    pids+=("$pid")
+    printf '%-8s %-18s %s\n' "$pid" "$comm" "$args"
+done < <(ps -u "$uid" -ww -o pid=,tty=,comm=,args=)
+
+if ((${#pids[@]} == 0)); then
+    printf 'No matching background agents found.\n'
+    exit 0
+fi
+
+if ((dry_run)); then
+    printf 'Dry run: no processes stopped.\n'
+    exit 0
+fi
+
+for pid in "${pids[@]}"; do
+    get_background_agent "$pid" && kill -TERM "$pid" 2>/dev/null || :
+done
+
+# Give agents a moment to flush state and exit before escalating.
+for _ in {1..10}; do
+    remaining=0
+    for pid in "${pids[@]}"; do
+        if kill -0 "$pid" 2>/dev/null && get_background_agent "$pid"; then
+            remaining=1
+        fi
+    done
+    ((remaining == 0)) && break
+    sleep 0.2
+done
+
+for pid in "${pids[@]}"; do
+    if kill -0 "$pid" 2>/dev/null && get_background_agent "$pid"; then
+        kill -KILL "$pid" 2>/dev/null || :
+        printf 'Force-stopped PID %s after it ignored TERM.\n' "$pid"
+    fi
+done
+
+printf 'Stop request sent to %s background agent process(es).\n' "${#pids[@]}"

@@ -63,6 +63,11 @@ typedef struct {
     sqlite3_int64 restore_selected_id;
     gdouble restore_scroll_value;
     gboolean restore_position_pending;
+    sqlite3_int64 append_anchor_id;
+    sqlite3_int64 append_selected_id;
+    gdouble append_anchor_offset;
+    gdouble append_scroll_fallback;
+    gboolean append_position_pending;
     guint search_timeout;
     guint pending_g_timeout;
     guint visibility_generation;
@@ -100,6 +105,9 @@ static GtkWidget *make_card(App *app, ClipItem *item);
 static void clear_list_rows(App *app, gboolean preserve_position);
 static void schedule_render_rows(App *app);
 static void update_image_rows(App *app);
+static void capture_append_position(App *app);
+static void restore_append_position(App *app);
+static void list_size_allocated(GtkWidget *widget, GtkAllocation *allocation, gpointer data);
 static gboolean prepare_thumbnails(gpointer data);
 static void fetch_page(App *app, gint offset, gboolean initial);
 
@@ -601,6 +609,9 @@ static gboolean page_complete(gpointer data) {
         if (result->initial) {
             g_ptr_array_set_size(app->items, 0);
             clear_list_rows(app, FALSE);
+        } else if (result->items->len > 0) {
+            /* Keep the same visible history row while the next page is added. */
+            capture_append_position(app);
         }
         for (guint i = 0; i < result->items->len; i++) {
             gpointer item = g_ptr_array_index(result->items, i);
@@ -819,7 +830,8 @@ static gboolean render_rows_idle(gpointer data) {
         gtk_widget_show_all(row);
     }
 
-    if (!gtk_list_box_get_selected_row(GTK_LIST_BOX(app->list)) && app->rendered_count)
+    if (!gtk_list_box_get_selected_row(GTK_LIST_BOX(app->list)) && app->rendered_count &&
+        !app->append_position_pending)
         gtk_list_box_select_row(GTK_LIST_BOX(app->list),
             gtk_list_box_get_row_at_index(GTK_LIST_BOX(app->list), 0));
 
@@ -851,7 +863,87 @@ static gboolean render_rows_idle(gpointer data) {
         gtk_adjustment_set_value(adjustment, MIN(app->restore_scroll_value, max));
         app->restore_position_pending = FALSE;
     }
+    if (app->append_position_pending) gtk_widget_queue_resize(app->list);
     return G_SOURCE_REMOVE;
+}
+
+static void capture_append_position(App *app) {
+    GtkAdjustment *adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(app->scroll));
+    gdouble top = gtk_adjustment_get_value(adjustment);
+    app->append_anchor_id = -1;
+    app->append_selected_id = -1;
+    app->append_anchor_offset = 0;
+    app->append_scroll_fallback = top;
+    app->append_position_pending = TRUE;
+
+    GtkListBoxRow *selected = gtk_list_box_get_selected_row(GTK_LIST_BOX(app->list));
+    if (selected) {
+        gint64 *id = g_object_get_data(G_OBJECT(selected), "clipboard-item-id");
+        if (id) app->append_selected_id = *id;
+    }
+
+    GList *children = gtk_container_get_children(GTK_CONTAINER(app->list));
+    for (GList *node = children; node; node = node->next) {
+        GtkWidget *row = GTK_WIDGET(node->data);
+        gint x = 0, y = 0;
+        if (!gtk_widget_translate_coordinates(row, app->list, 0, 0, &x, &y)) continue;
+        if (y + gtk_widget_get_allocated_height(row) <= top) continue;
+
+        gint64 *id = g_object_get_data(G_OBJECT(row), "clipboard-item-id");
+        if (id) {
+            app->append_anchor_id = *id;
+            app->append_anchor_offset = top - y;
+        }
+        break;
+    }
+    g_list_free(children);
+}
+
+static void restore_append_position(App *app) {
+    if (!app->append_position_pending) return;
+
+    gdouble target = app->append_scroll_fallback;
+    if (app->append_anchor_id >= 0) {
+        GList *children = gtk_container_get_children(GTK_CONTAINER(app->list));
+        for (GList *node = children; node; node = node->next) {
+            GtkWidget *row = GTK_WIDGET(node->data);
+            gint64 *id = g_object_get_data(G_OBJECT(row), "clipboard-item-id");
+            if (!id || *id != app->append_anchor_id) continue;
+            gint x = 0, y = 0;
+            if (gtk_widget_translate_coordinates(row, app->list, 0, 0, &x, &y))
+                target = y + app->append_anchor_offset;
+            break;
+        }
+        g_list_free(children);
+    }
+
+    if (app->append_selected_id >= 0) {
+        GList *children = gtk_container_get_children(GTK_CONTAINER(app->list));
+        for (GList *node = children; node; node = node->next) {
+            GtkWidget *row = GTK_WIDGET(node->data);
+            gint64 *id = g_object_get_data(G_OBJECT(row), "clipboard-item-id");
+            if (id && *id == app->append_selected_id) {
+                gtk_list_box_select_row(GTK_LIST_BOX(app->list), GTK_LIST_BOX_ROW(row));
+                break;
+            }
+        }
+        g_list_free(children);
+    }
+
+    GtkAdjustment *adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(app->scroll));
+    gdouble max = MAX(gtk_adjustment_get_lower(adjustment),
+                      gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment));
+    app->append_position_pending = FALSE;
+    gtk_adjustment_set_value(adjustment, CLAMP(target, gtk_adjustment_get_lower(adjustment), max));
+}
+
+static void list_size_allocated(GtkWidget *widget, GtkAllocation *allocation, gpointer data) {
+    (void)widget;
+    (void)allocation;
+    App *app = data;
+    if (app->append_position_pending && !app->render_idle &&
+        app->rendered_count >= app->items->len)
+        restore_append_position(app);
 }
 
 static void clear_list_rows(App *app, gboolean preserve_position) {
@@ -864,6 +956,9 @@ static void clear_list_rows(App *app, gboolean preserve_position) {
         if (id) app->restore_selected_id = *id;
     }
     app->restore_position_pending = TRUE;
+    app->append_position_pending = FALSE;
+    app->append_anchor_id = -1;
+    app->append_selected_id = -1;
     if (app->render_idle) {
         g_source_remove(app->render_idle);
         app->render_idle = 0;
@@ -1185,7 +1280,10 @@ static gboolean keypress(GtkWidget *widget, GdkEventKey *event, gpointer data) {
 
 static void maybe_load_more(GtkAdjustment *adjustment, gpointer data) {
     App *app = data;
-    if (app->page_loading || !app->has_more || !app->items->len) return;
+    if (app->page_loading || !app->has_more || !app->items->len ||
+        app->render_idle || app->rendered_count < app->items->len ||
+        app->restore_position_pending || app->append_position_pending)
+        return;
     gdouble average_height = gtk_adjustment_get_upper(adjustment) / app->items->len;
     gdouble prefetch = MAX(120.0, average_height * PREFETCH_ROWS);
     if (gtk_adjustment_get_value(adjustment) + gtk_adjustment_get_page_size(adjustment) <
@@ -1295,6 +1393,7 @@ static void create_window(App *app) {
     app->list = gtk_list_box_new();
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(app->list), GTK_SELECTION_SINGLE);
     gtk_widget_set_can_focus(app->list, FALSE);
+    g_signal_connect(app->list, "size-allocate", G_CALLBACK(list_size_allocated), app);
     gtk_list_box_set_activate_on_single_click(GTK_LIST_BOX(app->list), TRUE);
     g_signal_connect(app->list, "row-activated", G_CALLBACK(row_activated), app);
     g_signal_connect(app->list, "key-press-event", G_CALLBACK(keypress), app);

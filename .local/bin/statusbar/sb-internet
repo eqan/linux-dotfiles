@@ -37,15 +37,15 @@ for state in /sys/class/net/tun*/operstate /sys/class/net/wg*/operstate \
 	fi
 done
 
-if [ "$wifi_up" -eq 1 ]; then
+if [ "$ethernet_up" -eq 1 ]; then
+	printf '%s LAN' "$ICON_ETHERNET"
+elif [ "$wifi_up" -eq 1 ]; then
 	strength=$(awk 'NR > 2 { gsub(":", "", $1); printf "%d", $3 * 100 / 70; exit }' /proc/net/wireless 2>/dev/null)
 	if [ -n "$strength" ]; then
 		printf '%s %s%%' "$ICON_WIFI" "$strength"
 	else
 		printf '%s Wi-Fi' "$ICON_WIFI"
 	fi
-elif [ "$ethernet_up" -eq 1 ]; then
-	printf '%s LAN' "$ICON_ETHERNET"
 else
 	printf '%s OFF' "$ICON_NO_NETWORK"
 fi

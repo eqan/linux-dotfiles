@@ -2,6 +2,28 @@
 
 # xinitrc runs automatically when you run startx.
 
+# On OpenRC, reuse a valid PAM-created runtime directory when available. Some
+# Ly/PAM combinations set XDG_RUNTIME_DIR without creating it, so fall back to
+# a private temporary directory and remove only that directory at logout.
+if [ -d /run/openrc ] && [ "${LARBS_OPENRC_SESSION:-}" != 1 ]; then
+	uid=$(id -u)
+	shared_runtime=/run/user/$uid
+	if [ -d "$shared_runtime" ] && [ "$(stat -c %u "$shared_runtime" 2>/dev/null || printf x)" = "$uid" ]; then
+		runtime_dir=$shared_runtime
+		remove_runtime=0
+	else
+		runtime_dir=$(mktemp -d "${TMPDIR:-/tmp}/xdg-runtime-$uid.XXXXXX") || exit 1
+		chmod 700 "$runtime_dir"
+		remove_runtime=1
+	fi
+	XDG_RUNTIME_DIR=$runtime_dir
+	export XDG_RUNTIME_DIR
+	dbus-run-session -- env LARBS_OPENRC_SESSION=1 "$0"
+	status=$?
+	[ "$remove_runtime" -eq 0 ] || rmdir "$runtime_dir" 2>/dev/null || true
+	exit "$status"
+fi
+
 # There are some small but important commands that need to be run when we start
 # the graphical environment. There is a link to this file in ~/.xprofile
 # because that file is run automatically if someone uses a display manager
@@ -13,8 +35,38 @@ if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/x11/xprofile" ]; then
 else
 	. "$HOME/.xprofile"
 fi
-# Use the systemd user bus so desktop portals and graphical applications share
-# the same D-Bus session.
+if [ -d /run/openrc ]; then
+	# Keep PipeWire in the user's graphical session; stop it when dwm exits.
+	state_dir=${XDG_STATE_HOME:-$HOME/.local/state}
+	mkdir -p "$state_dir"
+	audio_log=$state_dir/openrc-audio.log
+	pipewire >>"$audio_log" 2>&1 &
+	pipewire_pid=$!
+	wireplumber >>"$audio_log" 2>&1 &
+	wireplumber_pid=$!
+	pipewire-pulse >>"$audio_log" 2>&1 &
+	pipewire_pulse_pid=$!
+	if command -v bluetooth-autoconnect >/dev/null 2>&1; then
+		bluetooth-autoconnect >/dev/null 2>&1 &
+		bluetooth_autoconnect_pid=$!
+	fi
+	if [ -x "$HOME/.config/x210ai/x210ai-power" ]; then
+		"$HOME/.config/x210ai/x210ai-power" >>"$audio_log" 2>&1 &
+		power_profile_pid=$!
+	fi
+	dbus-update-activation-environment --all
+	ssh-agent "$HOME/.local/bin/dwm"
+	status=$?
+	for process_id in ${power_profile_pid:-} ${bluetooth_autoconnect_pid:-} "$pipewire_pulse_pid" "$wireplumber_pid" "$pipewire_pid"; do
+		[ -n "$process_id" ] && kill "$process_id" 2>/dev/null || true
+	done
+	for process_id in ${power_profile_pid:-} ${bluetooth_autoconnect_pid:-} "$pipewire_pulse_pid" "$wireplumber_pid" "$pipewire_pid"; do
+		[ -n "$process_id" ] && wait "$process_id" 2>/dev/null || true
+	done
+	exit "$status"
+fi
+
+# On systemd, share its user bus with desktop portals and graphical apps.
 if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
 	export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 fi

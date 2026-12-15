@@ -3,6 +3,15 @@
 
 set -u
 fail=0
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+
+service_active() {
+	"$HOME/.local/bin/larbs-service" is-active "$1"
+}
+
+service_enabled() {
+	"$HOME/.local/bin/larbs-service" is-enabled "$1"
+}
 
 check() {
     label=$1
@@ -18,32 +27,41 @@ check() {
 printf '%s\n' 'X210Ai desktop preflight'
 printf '%s\n' '========================'
 check 'running as the intended desktop user' test "$(id -un)" = e
+check 'running under systemd or OpenRC' sh -c 'test "$1" = systemd || test "$1" = openrc-init' sh "$pid1"
+check 'base distribution is Arch Linux' grep -Fxq 'ID=arch' /etc/os-release
+check 'Fastfetch uses the Artix logo as the OpenRC visual identity' grep -Fq '"source": "artix"' "$HOME/.config/fastfetch/config.jsonc"
 check 'desktop user belongs to wheel' id -nG e | tr ' ' '\n' | grep -qx wheel
 check 'root is on ext4 (not the tiny EFI partition)' sh -c 'test "$(findmnt -no FSTYPE /)" = ext4'
+check 'hostname command required by OpenRC is installed' command -v hostname
 check 'EFI System Partition is mounted at /boot/efi' sh -c 'findmnt -no TARGET /boot/efi 2>/dev/null | grep -qx /boot/efi'
 check 'UEFI boot mode is active' test -d /sys/firmware/efi
+check 'GRUB keeps Arch as default and shows a menu for at least 3 seconds' sh -c 'grep -Eq "^[[:space:]]*GRUB_DEFAULT=0[[:space:]]*$" /etc/default/grub && grep -Eq "^[[:space:]]*GRUB_TIMEOUT_STYLE=menu[[:space:]]*$" /etc/default/grub && grep -Eq "^[[:space:]]*GRUB_TIMEOUT=([3-9]|[1-5][0-9]|60)[[:space:]]*$" /etc/default/grub'
 check 'native modesetting is available' test -e /usr/lib/xorg/modules/drivers/modesetting_drv.so
 check 'legacy xf86-video-intel is absent' sh -c '! pacman -Qq xf86-video-intel >/dev/null 2>&1'
 check 'custom dwm binary is installed' test -x "$HOME/.local/bin/dwm"
 check 'vendored dmenu source is present' test -f "$HOME/.local/src/dmenu/dmenu.c"
 check 'dmenu and st binaries are installed' sh -c 'test -x "$HOME/.local/bin/dmenu" && test -x "$HOME/.local/bin/st"'
 check 'Xorg runtime and build libraries are installed' pacman -Q xorg-server xorg-xinit xorg-xrandr xorg-xsetroot xorg-xrdb xorg-xprop xorg-xset xorg-xmodmap xorg-setxkbmap xorg-xinput libx11 libxft libxinerama libxfixes libxrender libxext libxrandr libxcb xcb-util xcb-util-renderutil xcb-util-wm freetype2 fontconfig harfbuzz pkgconf gtk3 sqlite
-check 'desktop applications used by dwm are installed' pacman -Q zen-browser-bin cursor-bin anydesk-bin abook simple-mtpfs stig mutt-wizard newsboat xdg-desktop-portal-termfilechooser-hunkyburrito-git
+check 'France-prioritized pacman mirror helper is installed' sh -c 'command -v reflector >/dev/null && test -x "$HOME/.config/larbs/configure-mirrors"'
+check 'yay uses the official AUR RPC and Git endpoints' sh -c 'yay -P -g 2>/dev/null | grep -Fq "\"aururl\": \"https://aur.archlinux.org\"" && yay -P -g 2>/dev/null | grep -Fq "\"aurrpcurl\": \"https://aur.archlinux.org/rpc?\""'
+check 'desktop applications used by dwm are installed' pacman -Q zen-browser-bin anydesk-bin abook simple-mtpfs mutt-wizard newsboat xdg-desktop-portal-termfilechooser-hunkyburrito-git
 check 'dwm command helpers are installed' sh -c 'test -x "$HOME/.local/bin/dmenuunicode" && test -x "$HOME/.local/bin/dmenusnippet" && test -x "$HOME/.local/bin/displayselect" && test -x "$HOME/.local/bin/dmenurecord"'
-check 'Cursor package and launcher are installed' sh -c 'test -x /usr/bin/cursor && test -x "$HOME/.local/bin/cursor"'
+check 'background AI agent cleanup command is installed' test -x "$HOME/.local/bin/stop-ai-agents"
 check 'Mod+F1 shortcut catalog includes emoji, workspace, and night-light bindings' sh -c 'shortcut_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"; test -r "$shortcut_file" && grep -Fq "Mod+grave" "$shortcut_file" && grep -Fq "Mod+Ctrl+Shift+1…9" "$shortcut_file" && grep -Fq "Mod+Shift+F11" "$shortcut_file" && grep -Fq "night mode" "$shortcut_file"'
 check 'dwm preview tiling key tool is installed' command -v xdotool
-check 'Neovim preview runtime packages are installed' pacman -Q neovim tectonic groff lowdown zathura zathura-pdf-mupdf
+check 'Neovim preview runtime tools are installed' sh -c 'command -v nvim >/dev/null && command -v tectonic >/dev/null && command -v groff >/dev/null && command -v lowdown >/dev/null && command -v zathura >/dev/null'
+check 'native mail and clipboard helpers are installed' sh -c 'test -x "$HOME/.local/bin/clipboard-images" && test -x "$HOME/.local/bin/neomutt-address-query" && test -x "$HOME/.local/bin/mail-address-index" && pacman -Q sqlite gmime3 libutf8proc >/dev/null'
 check 'Mermaid PDF preview dependencies are available' sh -c 'command -v node >/dev/null && command -v npx >/dev/null && command -v chromium >/dev/null && command -v pdftocairo >/dev/null && command -v ps2pdf >/dev/null && test -x "$HOME/.local/bin/markdown-mermaid"'
-check 'ShellCheck for the Neovim lint shortcut is installed' pacman -Q shellcheck
+check 'ShellCheck for the Neovim lint shortcut is installed' command -v shellcheck
 check 'Neovim LaTeX preview plugin is installed' test -d "$HOME/.config/nvim/plugged/vimtex"
 check 'global document-to-PDF command is installed' test -x "$HOME/.local/bin/topdf"
 check 'Docxy is installed for DOCX previews' test -x "$HOME/.local/share/docxy/docxy"
 check 'custom dwmblocks binary is installed' test -x "$HOME/.local/bin/dwmblocks"
 check 'screen brightness widget is installed and configured' sh -c 'test -x "$HOME/.local/bin/statusbar/sb-brightness" && grep -Fq "sb-brightness" "$HOME/.local/src/dwmblocks/config.h"'
+check 'cached lightweight RainViewer radar viewer is configured' sh -c 'test -x "$HOME/.local/bin/statusbar/sb-weather" && test -x "$HOME/.local/bin/weather-location" && test -x "$HOME/.local/bin/weather-map-base" && test -x "$HOME/.local/bin/weather-radar" && grep -Fq "sb-weather" "$HOME/.local/src/dwmblocks/config.h" && grep -Fq "weather-radar" "$HOME/.local/src/dwm/config.h" && command -v jq >/dev/null && command -v curl >/dev/null && command -v ffmpeg >/dev/null && command -v mpv >/dev/null && command -v socat >/dev/null && command -v python3 >/dev/null && command -v fc-match >/dev/null && grep -Fq "larbs-weather-location" /usr/local/libexec/larbs-timezone-detect'
 check 'manual night-light toggle and status block are installed' sh -c 'pacman -Q gammastep >/dev/null 2>&1 && test -x "$HOME/.local/bin/nightlight" && test -x "$HOME/.local/bin/statusbar/sb-nightlight" && grep -Fq "sb-nightlight" "$HOME/.local/src/dwmblocks/config.h" && grep -Fq "nightlight toggle" "$HOME/.local/src/dwm/config.h"'
 check 'brightness keys use the active-session backlight helper' sh -c 'test -x "$HOME/.local/bin/brightness-step" && grep -Fq "XF86XK_MonBrightnessUp" "$HOME/.local/src/dwm/config.h" && grep -Fq "XF86XK_MonBrightnessDown" "$HOME/.local/src/dwm/config.h" && grep -Fq "brightness-step" "$HOME/.local/src/dwm/config.h"'
-check 'NetworkManager is active for timezone detection' systemctl is-active --quiet NetworkManager.service
+check 'NetworkManager is active for timezone detection' service_active NetworkManager.service
 check 'timezone connectivity dispatcher is installed' test -x /etc/NetworkManager/dispatcher.d/90-larbs-timezone
 check 'timezone geolocation helper is installed' test -x /usr/local/libexec/larbs-timezone-detect
 check 'dwm session launches the user-built window manager' grep -Fqx 'exec ssh-agent "$HOME/.local/bin/dwm"' "$HOME/.config/x11/xinitrc"
@@ -60,32 +78,44 @@ check 'native clipboard GTK runtime is installed' pacman -Q gtk3
 check 'clipboard history ranks and counts duplicate copies' sh -c 'grep -Fq "copy_count=items.copy_count+?" "$HOME/.local/src/clipboardd/clipboardd.c" && grep -Fq "items_popularity" "$HOME/.local/src/clipboardd/clipboard-menu.c" && grep -Fq "fuzzy_word_score" "$HOME/.local/src/clipboardd/clipboard-menu.c"'
 check 'clipboard picker hides on focus loss and supports Vim mode' sh -c 'grep -Fq "focus-out-event" "$HOME/.local/src/clipboardd/clipboard-menu.c" && grep -Fq "GDK_KEY_space" "$HOME/.local/src/clipboardd/clipboard-menu.c"'
 check 'clipboard opens in Vim navigation mode and i enters search' sh -c 'grep -Fq "app->navigation_mode = TRUE;" "$HOME/.local/src/clipboardd/clipboard-menu.c" && grep -Fq "GDK_KEY_i" "$HOME/.local/src/clipboardd/clipboard-menu.c"'
-check 'clipboard pages ahead and preserves scroll position' sh -c 'grep -Fq "PREFETCH_ROWS 20" "$HOME/.local/src/clipboardd/clipboard-menu.c" && grep -Fq "restore_scroll" "$HOME/.local/src/clipboardd/clipboard-menu.c"'
+check 'clipboard lazy paging preserves the visible row and scroll position' sh -c 'grep -Fq "PREFETCH_ROWS 20" "$HOME/.local/src/clipboardd/clipboard-menu.c" && grep -Fq "capture_append_position" "$HOME/.local/src/clipboardd/clipboard-menu.c" && grep -Fq "restore_append_position" "$HOME/.local/src/clipboardd/clipboard-menu.c"'
 check 'dwm shortcuts dismiss the clipboard overlay' grep -Fq 'clipboard_hide();' "$HOME/.local/src/dwm/dwm.c"
 check 'shutdown search wrapper is installed' test -x "$HOME/.local/bin/shutdown"
-check 'DWM power menu uses the permitted shutdown command' grep -Fq 'sudo -n /usr/bin/shutdown now' "$HOME/.local/bin/sysact"
-check 'shutdown action is permitted without a prompt' sh -c 'sudo -n -l 2>/dev/null | grep -Fq "NOPASSWD: /usr/bin/shutdown"'
+check 'DWM power menu routes through the init-aware power helper' sh -c 'grep -Fq "power-action reboot" "$HOME/.local/bin/sysact" && grep -Fq "power-action poweroff" "$HOME/.local/bin/sysact"'
+if [ "$pid1" = openrc-init ]; then
+	check 'OpenRC power actions are permitted without a prompt' sh -c 'sudo -n -l 2>/dev/null | grep -Fq "/usr/bin/openrc-shutdown --poweroff now" && sudo -n -l 2>/dev/null | grep -Fq "/usr/local/libexec/larbs-root-actions"'
+else
+	check 'systemd shutdown action is permitted without a prompt' sh -c 'sudo -n -l 2>/dev/null | grep -Fq "NOPASSWD: /usr/bin/shutdown"'
+fi
 check 'X210Ai panel is 2560x1600' sh -c 'xrandr --query 2>/dev/null | grep -q "2560x1600"'
 check 'Xft DPI is 186' sh -c 'grep -Eq "^[[:space:]]*Xft\.dpi:[[:space:]]*186" "$HOME/.config/x11/xresources"'
-check 'LY starts on tty1' systemctl is-enabled --quiet ly@tty1.service
+check 'LY starts on tty1' service_enabled ly@tty1.service
 check 'large Terminus console font is installed' pacman -Q terminus-font
-check 'Ly-compatible large console font is installed' test -r /usr/local/share/kbd/consolefonts/larbs-ter-132n.psf.gz
-check 'Ly-compatible large console font is configured' grep -qx 'FONT=/usr/local/share/kbd/consolefonts/larbs-ter-132n.psf.gz' /etc/vconsole.conf
+check 'Ly-compatible large console font is installed' sh -c 'test -r /usr/local/share/kbd/consolefonts/larbs-ter-132n.psf.gz || test -r /usr/share/kbd/consolefonts/ter-132n.psf.gz'
+check 'large Terminus console font is configured' grep -Eq '^FONT=/usr/(local/share/kbd/consolefonts/larbs-ter-132n|share/kbd/consolefonts/ter-132n)\.psf\.gz$' /etc/vconsole.conf
 check 'Windows boot probing is installed' command -v os-prober
 check '10_linux is executable' test -x /etc/grub.d/10_linux
 check 'bluetoothctl is installed' command -v bluetoothctl
-check 'Bluetooth service is enabled' systemctl is-enabled --quiet bluetooth.service
-check 'power-profiles-daemon is installed and active' sh -c 'pacman -Q power-profiles-daemon >/dev/null 2>&1 && systemctl is-active --quiet power-profiles-daemon.service'
-check 'X210Ai AC/battery power profile is active' systemctl --user is-active --quiet x210ai-power.service
+check 'Bluetooth service is enabled' service_enabled bluetooth.service
+
+if [ "$pid1" = systemd ]; then
+	check 'power-profiles-daemon is installed and active' sh -c 'pacman -Q power-profiles-daemon >/dev/null 2>&1 && "$HOME/.local/bin/larbs-service" is-active power-profiles-daemon.service'
+	check 'X210Ai AC/battery power profile is active' systemctl --user is-active --quiet x210ai-power.service
+	check 'MPD user service is disabled' sh -c '! systemctl --user is-enabled --quiet mpd.service'
+else
+	check 'systemd-only power-profiles-daemon is absent under OpenRC' sh -c '! pacman -Qq power-profiles-daemon >/dev/null 2>&1'
+	check 'OpenRC power controls use the validated native EPP/backlight helper' test -x /usr/local/libexec/larbs-root-actions
+	check 'X210Ai AC/battery profile watcher runs in the X session' sh -c 'pgrep -u "$(id -u)" -f "[x]210ai-power" >/dev/null'
+	check 'OpenRC does not enable AnyDesk or MPD at boot' sh -c '! "$HOME/.local/bin/larbs-service" is-enabled anydesk && ! "$HOME/.local/bin/larbs-service" is-enabled mpd'
+fi
 check 'AC/battery service switches the panel refresh rate' grep -Fq 'xrandr --output eDP-1 --mode 2560x1600 --rate' "$HOME/.config/x210ai/x210ai-power"
 check 'Intel VA-API media driver is installed' sh -c 'pacman -Q intel-media-driver >/dev/null 2>&1 && test -r /usr/lib/dri/iHD_drv_video.so'
 check 'camera viewer tools are installed' sh -c 'command -v mpv >/dev/null && command -v v4l2-ctl >/dev/null'
 check 'camera box has its floating toggle shortcut' sh -c 'test -x "$HOME/.local/bin/camview-box" && grep -Fq "XK_c" "$HOME/.local/src/dwm/config.h" && grep -Fq "Camera Box" "$HOME/.local/src/dwm/config.h"'
 check 'PipeWire audio stack is installed' sh -c 'pacman -Q pipewire pipewire-pulse pipewire-audio wireplumber >/dev/null 2>&1'
-check 'AnyDesk service is disabled at startup' sh -c '! systemctl is-enabled --quiet anydesk.service'
+check 'AnyDesk service is disabled at startup' sh -c '! "$HOME/.local/bin/larbs-service" is-enabled anydesk.service'
 check 'MPD does not start with the X session' grep -Fqx 'autostart="dunst unclutter remapd"' "$HOME/.config/x11/xprofile"
-check 'system MPD service is disabled' sh -c '! systemctl is-enabled --quiet mpd.service'
-check 'user MPD service is disabled' sh -c '! systemctl --user is-enabled --quiet mpd.service'
+check 'system MPD service is disabled' sh -c '! "$HOME/.local/bin/larbs-service" is-enabled mpd.service'
 check 'on-demand AnyDesk launch commands are installed' sh -c 'test -x "$HOME/.local/bin/anydesk-start" && test -x "$HOME/.local/bin/anydesk-stop"'
 check 'clipboard image tools are installed' sh -c 'command -v xclip >/dev/null && command -v nsxiv >/dev/null'
 check 'terminal file manager is installed' command -v lf
@@ -97,13 +127,17 @@ check 'Zen Betterfox privacy settings are configured' sh -c 'grep -Fqx '\''user_
 check 'Zen browser is installed' command -v zen-browser
 check 'LTS fallback kernel is installed' pacman -Q linux-lts
 check 'Timeshift and package-cache tools are installed' pacman -Q timeshift pacman-contrib
-check 'automatic Timeshift cleanup is enabled' systemctl is-enabled --quiet cronie.service
+check 'automatic Timeshift cleanup service is active' service_active cronie.service
 check 'Timeshift scheduled snapshot job is installed' test -s /etc/cron.d/timeshift-hourly
-check "Timeshift expired-snapshot timer is enabled" systemctl is-enabled --quiet larbs-timeshift-prune.timer
+if [ "$pid1" = openrc-init ]; then
+	check 'Timeshift expired-snapshot cron job is installed' test -s /etc/cron.d/larbs-timeshift-prune
+else
+	check 'Timeshift expired-snapshot timer is enabled' systemctl is-enabled --quiet larbs-timeshift-prune.timer
+fi
 check "Timeshift pruning helper is installed" test -x /usr/local/libexec/larbs-timeshift-prune
 check 'pacman snapshots before package transactions' test -s /etc/pacman.d/hooks/90-larbs-timeshift-snapshot.hook
 check 'package cache retains recent versions' test -s /etc/pacman.d/hooks/99-larbs-paccache.hook
-check 'GRUB config contains the LTS kernel' grep -q vmlinuz-linux-lts /boot/grub/grub.cfg
+check 'LTS kernel and initramfs are installed for boot recovery' sh -c 'test -s /boot/vmlinuz-linux-lts && test -s /boot/initramfs-linux-lts.img'
 
 printf '%s\n' '--- storage ---'
 findmnt -no SOURCE,TARGET,FSTYPE / /boot /boot/efi 2>/dev/null || true
@@ -112,7 +146,7 @@ xrandr --query 2>/dev/null | sed -n '1,12p' || true
 printf '%s\n' '--- graphics packages ---'
 pacman -Q xorg-server mesa xf86-video-intel 2>/dev/null || true
 printf '%s\n' '--- Bluetooth ---'
-systemctl is-active bluetooth.service 2>/dev/null || true
+"$HOME/.local/bin/larbs-service" status bluetooth.service 2>/dev/null || true
 bluetoothctl show 2>/dev/null || true
 
 if [ "$fail" -eq 0 ]; then

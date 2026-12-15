@@ -9,9 +9,27 @@ fi
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 install -Dm755 "$script_dir/timeshift-prune" /usr/local/libexec/larbs-timeshift-prune
-install -Dm644 "$script_dir/larbs-timeshift-prune.service" /etc/systemd/system/larbs-timeshift-prune.service
-install -Dm644 "$script_dir/larbs-timeshift-prune.timer" /etc/systemd/system/larbs-timeshift-prune.timer
-systemctl daemon-reload
-systemctl enable --now larbs-timeshift-prune.timer
-systemctl start larbs-timeshift-prune.service
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+if [ "$pid1" = openrc-init ]; then
+	install -d -m 0755 /etc/cron.d
+	cron_tmp=$(mktemp /etc/cron.d/.larbs-timeshift-prune.XXXXXX)
+	trap 'rm -f "$cron_tmp"' EXIT HUP INT TERM
+	cat >"$cron_tmp" <<'CRON'
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
+30 3 * * * root nice -n 10 ionice -c3 /usr/local/libexec/larbs-timeshift-prune
+CRON
+	install -m 0644 "$cron_tmp" /etc/cron.d/larbs-timeshift-prune
+	rm -f "$cron_tmp"
+	trap - EXIT HUP INT TERM
+	rc-update add cronie default
+	rc-service cronie start
+	/usr/local/libexec/larbs-timeshift-prune
+else
+	install -Dm644 "$script_dir/larbs-timeshift-prune.service" /etc/systemd/system/larbs-timeshift-prune.service
+	install -Dm644 "$script_dir/larbs-timeshift-prune.timer" /etc/systemd/system/larbs-timeshift-prune.timer
+	systemctl daemon-reload
+	systemctl enable --now larbs-timeshift-prune.timer
+	systemctl start larbs-timeshift-prune.service
+fi
 echo "Timeshift retention is active: remove snapshots older than 14 days, keep the newest four."

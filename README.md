@@ -1,7 +1,8 @@
 # Linux Dotfiles
 
 An Arch Linux desktop configuration for the X210Ai, built around X11, dwm,
-st, dmenu, and dwmblocks. The repository includes the window manager sources,
+st, dmenu, and dwmblocks. It supports both systemd and OpenRC service setup,
+selected from the running PID 1. The repository includes the window manager sources,
 desktop scripts, browser and file-picker settings, a custom clipboard history,
 and machine-specific login and boot setup.
 
@@ -42,6 +43,9 @@ and machine-specific login and boot setup.
   you turn off in Zen; a profile created on Zen's first launch receives them
   on the next launcher run. Sources: [Tab Numbers](https://zen-browser.app/mods/22c9ec3b-7c62-46ae-991f-c8fff5046829/),
   [Better Unloaded Tabs](https://zen-browser.app/mods/f7c71d9a-bce2-420f-ae44-a64bd92975ab/).
+  Vimium C maps `Alt+j` / `Alt+k` to next/previous tab in all modes, including
+  focused text fields; the mappings are recorded in
+  `.config/zen/vimium-c-keymappings`.
 - **Terminal file selection:** browser upload and download dialogs use
   `xdg-desktop-portal-termfilechooser`, which opens `lf` in a floating `st`
   window. The default `inode/directory` application also opens `lf` in `st`.
@@ -51,7 +55,8 @@ and machine-specific login and boot setup.
   one `label<TAB>text` entry per line.
 - **Glues notes:** `Super+g` opens the configured Git notebook in `st`.
 - **News and suspend keys:** `Super+Shift+N` opens Newsboat, and the
-  hardware sleep key suspends the system through systemd. Bootstrap
+  hardware sleep key suspends through the init-aware `power-action` helper.
+  Bootstrap
   installs Newsboat for the shortcut.
 - **Clipboard history:** an XFixes event listener and SQLite database record
   UTF-8 text and PNG images. The searchable overlay keeps up to 300 recent,
@@ -65,20 +70,37 @@ and machine-specific login and boot setup.
   generates previews in the background and loads entries in pages of 50. The
   search field is focused when opened, and the overlay is sticky across dwm
   workspaces with alternating gray rows and no entry numbering. The picker and
-  paste helper are native C binaries using GTK, GdkPixbuf, and SQLite; Python
-  and ffmpeg are not started for clipboard search or image previews.
+  paste helper are native C binaries using GTK, GdkPixbuf, and SQLite; the
+  image gallery is native C++ using SQLite. Python and ffmpeg are not started
+  for clipboard search or image previews.
 - **Status bar:** a dark Gruvbox bar uses Roboto Mono with matching Font
   Awesome 7 solid and brand icons, evenly spaced status groups, and readable
   values for volume (including while muted), screen brightness, network,
   Bluetooth, CPU, memory, battery, and local time with a CET/CEST label.
   Brightness is read from the
   kernel backlight device. Fn+Home and Fn+End adjust brightness through
-  systemd-logind. Volume controls cap the sink at 100%. Several blocks have
+  systemd-logind on systemd, or the validated root backlight helper on OpenRC.
+  Volume controls cap the sink at 100%. Several blocks have
   click actions. The timezone detector runs once when NetworkManager reports
   full internet access, using the public IP's timezone from ipapi.co, with
   ipwho.is as a rate-limit fallback. Bootstrap uses Europe/Paris as a fallback;
   a VPN may resolve to its exit location instead of the laptop's physical
   location.
+- **Weather and radar:** a cached Open-Meteo current-weather block shows the
+  temperature for the city detected from the public IP and refreshes in the
+  background every ten minutes. The existing NetworkManager internet detector
+  stores approximate city coordinates; a user-level IP lookup is the fallback
+  and refreshes its location cache hourly. Left-click the block or press
+  `Super+Shift+F2` to show the cached RainViewer loop immediately while fresh
+  radar tiles rebuild in the background. Cold downloads run concurrently, and
+  the rendered OpenStreetMap backdrop is cached for seven days. `mpv` runs
+  without its user config, on-screen controls, or OSD; it loops the map animation
+  in the small floating window. Radar echoes are recolored into green, yellow,
+  orange, and red intensity bands, with a compact legend and minimal source
+  credit at the map edge. Right-click shows
+  current conditions and the day's high/low, and middle-click refreshes the
+  location and weather data. Paris is the offline fallback; a VPN may resolve
+  to its exit location. Radar playback is on demand.
 - **Night light:** Gammastep is off by default and controlled manually. Press
   Super+Shift+F11 to toggle the warm filter on or off, or click the moon status
   block to choose Night or Off. You can also run `nightlight night`,
@@ -95,8 +117,10 @@ and machine-specific login and boot setup.
   after use. Run `ros2box` to enter its shell, or `ros2box ros2 topic list` to
   run a ROS 2 command directly; entering it starts the container on demand.
   Run `ros2box stop` when finished to stop the container.
-- **Power profile:** power-profiles-daemon uses `power-saver` on battery and
-  `balanced` on AC through a user service. The service also switches the
+- **Power profile:** On systemd, power-profiles-daemon uses `power-saver` on
+  battery and `balanced` on AC through a user service. On OpenRC, the session
+  watcher writes Intel EPP directly through a narrow validated helper, since
+  Arch's PPD D-Bus activation expects systemd. Both paths switch the
   2560x1600 panel to 60 Hz on battery and 165 Hz on AC. Status-bar polling is
   reduced for slowly changing values, and brightness switches to 60% on battery
   and 90% on AC when the power source changes. NetworkManager enables Wi-Fi
@@ -122,7 +146,8 @@ and machine-specific login and boot setup.
   prefers a SHA-256-pinned x86_64 binary from this repo's `ly-v1.5.0` release;
   if that asset is unavailable, it builds the pinned source release instead.
   It installs the binary under `/usr/local/lib/larbs/ly/` and selects it with
-  a systemd drop-in, leaving pacman's binary and service intact. Run
+  a systemd drop-in or an OpenRC tty1 service, leaving pacman's binary intact.
+  OpenRC keeps tty2 as a console fallback. Run
   `sudo ~/.config/larbs/install-ly-upstream --restart` to reapply the theme
   and return to Ly immediately; this ends the graphical session. Ly uses a
   stock 16×32 Terminus console font, an inset bottom status rail, a separate
@@ -140,7 +165,7 @@ and machine-specific login and boot setup.
   row along the bottom.
   A small black-hole animation sits at bottom right with a four-cell right
   inset. Ly's pre-UI hook detects `/dev/ttyN` directly when setting the
-  console palette, since systemd may leave `TERM` unset. Bootstrap backs up and
+  console palette, since `TERM` may be unset. Bootstrap backs up and
   applies its settings; rerun
   `sudo ~/.config/larbs/install-ly-upstream` to reapply them. Run
   `sudo ~/.config/larbs/set-console-font` to apply the stock console font
@@ -164,7 +189,7 @@ cd linux-dotfiles
 ```
 
 That single command installs the packages and AUR applications used by the
-configured desktop, including Zen, Cursor, and on-demand AnyDesk. It copies
+configured desktop, including Zen and on-demand AnyDesk. It copies
 this repo's files, installs the document and Zen helpers, and builds dwm,
 dmenu, st, dwmblocks, and the native clipboard programs. AnyDesk stays
 installed but disabled at startup. The private Glues notes repo is configured
@@ -183,6 +208,48 @@ sudo reboot
 The root-owned boot step stays separate because it writes system boot files.
 The personal GRUB wallpaper is optional and is not redistributed; without it,
 the installer leaves GRUB's existing background setting alone.
+
+If you only need to restore the visible GRUB menu, run
+`sudo ~/.config/larbs/configure-grub-menu`. It backs up the current defaults,
+sets a 10-second menu timeout and a lower, 16:10-friendly graphics mode for
+more readable boot text, generates and checks a temporary GRUB config, then
+replaces `/boot/grub/grub.cfg` only after syntax and menu-entry checks pass. The
+mode list falls back through common resolutions to firmware auto detection.
+It does not reinstall the EFI loader or change the default entry, so the
+current Arch entry remains selected unless you choose another option. The
+preflight reports if the timeout is hidden or too short.
+
+OpenRC and systemd both have a supported bootstrap path. The script detects PID 1,
+uses the appropriate service manager, and preserves the other init path in the
+dotfiles. On OpenRC it configures the local-console Xorg wrapper, enables D-Bus,
+NetworkManager, Bluetooth, and Cronie, registers Ly on tty1, and leaves tty2 for
+console recovery. PipeWire and the AC/battery watcher run inside the graphical
+session and stop with dwm. The watcher uses direct Intel EPP and backlight
+controls because Arch's Power Profiles D-Bus activation delegates to systemd.
+Bootstrap installs `power-profiles-daemon` only when systemd is PID 1, and
+removes that daemon under OpenRC if it is still installed. AnyDesk remains
+installed but stopped and disabled until `anydesk-start` is run.
+
+Keep Arch's systemd libraries and `systemd-udevd` installed: OpenRC on this
+machine is managing PID 1 and services, while Arch packages still depend on
+systemd components. `/etc/os-release` therefore correctly continues to identify
+the distribution as Arch Linux. Fastfetch uses the Artix logo as a visual
+OpenRC cue; it does not change the distro identity. The bootstrap uses Ly's
+OpenRC service when PID 1 is OpenRC and its systemd unit/drop-in otherwise.
+
+`~/.config/larbs/preflight-x210ai` checks the active init path. The OpenRC
+helpers `configure-openrc-core`, `configure-openrc-xorg`, and
+`install-openrc-desktop-services` print rollback commands before changing
+system configuration. Do not remove systemd packages from an Arch installation.
+
+The bootstrap installs Reflector and ranks HTTPS Arch package mirrors from
+France and nearby countries before building AUR packages; this affects pacman
+downloads used by yay. The AUR build metadata and package Git repositories use
+the canonical `https://aur.archlinux.org` endpoint configured by yay. AUR is
+not a set of geographically selectable official mirrors, so the setup does not
+redirect PKGBUILD fetches through an unofficial third party. See the [Arch
+mirror status](https://archlinux.org/mirrors/status/) and [Reflector
+documentation](https://wiki.archlinux.org/title/Reflector).
 
 To apply only the 16×32 LY console font and matching shade bitmap without
 changing GRUB, run:
@@ -250,7 +317,11 @@ Matches rank by name/address fit, communication count, and recency. It refreshes
 at low priority after mail sync; successful outgoing messages add recipients
 immediately. The alias list is regenerated with the cache and loaded when
 NeoMutt starts. `Ctrl-T` queries the current cache directly, including contacts
-added since NeoMutt was opened.
+added since NeoMutt was opened. The contact query and low-priority Maildir
+indexer are native C++ helpers using SQLite, GMime header parsing, and Unicode
+case folding; the query returns at most five ranked matches. Clipboard image
+history is exported to its gallery one SQLite BLOB at a time, avoiding a
+RAM-sized copy of all stored images.
 
 The Gmail special-folder shortcuts are `gd` (Drafts), `gj` (Spam/Junk), `gt`
 (Trash), `gs` (Sent), and `ga` (All Mail/Archive). Gmail’s All Mail contains
@@ -399,6 +470,8 @@ held; the Menu key is another Super key.
 | `Ctrl+Shift+h` | Open or hide clipboard history |
 | `Super+Ctrl+b` | Open the Bluetooth menu |
 | `Super+Ctrl+Shift+b` | Show Bluetooth connection status |
+| `Super+F2` | Search YouTube with dmenu and play the selected result in `mpv` |
+| `Super+Shift+F2` | Open recent precipitation radar in `mpv` |
 | `Super+F11` | Open the external 4K camera view |
 | `Super+Shift+c` | Toggle the floating camera preview |
 | `Super+p` | Toggle MPD playback |
@@ -438,12 +511,12 @@ The history database is stored under
 
 The overlay creates 160-pixel-wide image previews without blocking search and
 retains the original PNG for restore. It loads entries in pages of 50, starts
-loading the next page with about 20 entries left, and preserves your scroll
-position and selection while adding results. Capture is capped at 32 MiB per
-item. Duplicate content updates its copy count and recency instead of creating
-another row; the picker shows that count and lists the most recently copied
-entries first when the search field is empty. Search results put the most
-frequently copied matching entries first, then rank by exact phrases, token
+loading the next page with about 20 entries left, and preserves the visible row,
+its position in the viewport, and the selection while appending results. Capture
+is capped at 32 MiB per item. Duplicate content updates its copy count and
+recency instead of creating another row; the picker shows that count and lists
+the most recently copied entries first when the search field is empty. Search
+results put the most frequently copied matching entries first, then rank by exact phrases, token
 matches, prefixes, and typo tolerant fuzzy matches. Accents are ignored while
 matching. New input cancels stale page requests so results from an earlier
 query cannot replace the current search. Search normalizes clipboard text once
@@ -542,11 +615,19 @@ from the project directory without adding an agent-specific Neovim plugin.
 Rust projects use `rust-analyzer` when installed; built-in completion is
 available with `Ctrl-X Ctrl-O` in Insert mode.
 
+Run `stopai` to stop recognized detached coding agents owned by your user.
+It leaves agents attached to a terminal alone, so an active terminal session
+is preserved. Use `stopai --dry-run` to inspect the processes it would stop.
+
 Use `Alt+p` in each file. Preview launches switch dwm to its
 vertical tile layout so the editor and preview appear side by side. Markdown
-converts to PDF and opens in Zathura. Conversion runs at low priority, stops
-after 45 seconds for ordinary files and 120 seconds when Mermaid diagrams need
-rendering, and replaces the PDF only after a successful build. Mermaid fences
+converts Markdown to a straightforward PDF with the lightweight text renderer
+and opens it in Zathura; headings are treated as ordinary Markdown, not as slide
+breaks. While the preview is active, each save rebuilds the PDF and Zathura
+reloads it. Run
+`:MarkdownPreviewStop` to stop rebuilding. Conversion runs at low priority,
+stops after 45 seconds for ordinary files and 120 seconds when Mermaid diagrams
+need rendering, and replaces the PDF only after a successful build. Mermaid fences
 become vector diagrams, proportionally constrained to 7 by 8 inches so tall or
 wide diagrams fit within the printable page area. Mermaid runs only for documents
 containing those fences and processes diagrams one at a time. On first use, npm
@@ -570,18 +651,24 @@ Zathura beside the terminal, for example `topdf --open report.tex`.
 
 | Key | Action |
 | --- | --- |
-| `Alt+e` or `Alt+n` | Toggle the LF sidebar; choose a file to open it in Neovim |
-| `Alt+t` | Toggle the bottom shell panel |
+| `Alt+b` | Toggle the LF sidebar; choose a file to open it in Neovim |
+| `Alt+grave` | Toggle the selected terminal panel; start a bottom shell if none exists |
+| `Alt+Shift+t` | Open a single-pane terminal session; collapse split view |
+| `Alt+Shift+s` | Split the terminal panel into two side-by-side shells |
+| `Alt+1`–`Alt+9`, `Alt+0` | Switch to session 1–10 and restore its view |
 | `Alt+g` | Toggle Vimagit Git review |
 | `Alt+Shift+m` | Open Vimagit directly |
 | `Ctrl-S` | Save the current buffer from Normal or Insert mode |
 | `Alt+u` | Toggle Urdu/Arabic right-to-left shaping |
-| `Alt+p` | Preview Markdown/LaTeX in Zathura; LaTeX rebuilds on each save; launch HTML preview |
+| `Alt+p` | Preview Markdown/LaTeX in Zathura; Markdown and LaTeX rebuild on save; launch HTML preview |
 | `Alt+c` | Compile the current file; `.tex` uses Tectonic |
-| `Ctrl-\`, then `Ctrl-N` | Leave terminal input mode; use `Alt+t` to hide the panel |
+| `Ctrl-\`, then `Ctrl-N` | Leave terminal input mode; use `Alt+grave` to hide the panel |
 | `Alt+l`, then `r` | Rename the symbol under the cursor (Rust LSP) |
 | `Alt+l`, then `a` | Show available code actions (Rust LSP) |
 | `Alt+l`, then `d` | Show the diagnostic under the cursor (Rust LSP) |
+
+`Alt+Shift+v` is reserved by the `st` terminal for clipboard paste; use
+`Alt+Shift+s` to split the terminal panel instead.
 
 After an agent edits files, press `Alt+g`. Vimagit shows staged, unstaged, and
 untracked changes together. Move to a filename and press `Enter` to expand
@@ -600,7 +687,7 @@ Neovim still prompts before discarding any other unsaved buffers.
 
 ### Complete Neovim shortcut reference
 
-Custom Neovim actions use direct Alt chords such as `Alt+t`; there is no Space
+Custom Neovim actions use direct Alt chords such as `Alt+grave`; there is no Space
 prefix. Alt is a modifier, so terminal Neovim receives it together with a key.
 Vimwiki's built-in mappings use Vim's default backslash leader. The `;`
 entries below are command-line abbreviations used after `:` in commands such
@@ -615,30 +702,58 @@ as `:edit`, `:split`, and `:vsplit`.
 | Normal | `Alt+f` | Toggle Goyo writing mode |
 | Normal | `Alt+o` | Toggle English spell checking |
 | Normal | `Alt+g` | Toggle Vimagit Git review |
-| Normal | `Alt+t` | Toggle the bottom shell terminal panel |
-| Normal | `Alt+e` or `Alt+n` | Toggle the LF file sidebar |
+| Normal and Terminal | `Alt+grave` | Toggle the selected terminal panel |
+| Normal and Terminal | `Alt+Shift+t` | Open a single-pane terminal session; collapse split view |
+| Normal and Terminal | `Alt+Shift+s` | Split the terminal panel into two side-by-side shells |
+| Normal and Terminal | `Alt+1`–`Alt+9` | Switch to the matching session and restore its view |
+| Normal and Terminal | `Alt+0` | Switch to session 10 and restore its view |
+| Normal | `Alt+b` | Toggle the LF file sidebar |
+| Terminal | `Alt+b` | Close the LF file sidebar |
 | Normal | `Alt+h` | Toggle the status line, ruler, and command display |
 | Normal | `Alt+Shift+m` | Open Vimagit directly |
 | Normal | `Alt+s` | Run `shellcheck -x` on the current file |
-| Normal | `Alt+b` | Open `$BIB` in a vertical split |
+| Normal | `Alt+Shift+b` | Open `$BIB` in a vertical split |
 | Normal | `Alt+r` | Open `$REFER` in a vertical split |
 | Normal | `Alt+c` | Save and run `compiler` |
 | Normal and Insert | `Ctrl-S` | Save the current buffer |
-| Normal | `Alt+p` | Preview by filetype; LaTeX rebuilds after each save |
+| Normal | `Alt+p` | Preview by filetype; Markdown and LaTeX rebuild after each save |
 | Normal | `Alt+v` | Open the Vimwiki index |
 | Normal | `Alt+l`, then `r` | Rename the symbol under the cursor through Rust LSP |
 | Normal | `Alt+l`, then `a` | Show available Rust LSP code actions |
 | Normal | `Alt+l`, then `d` | Show the diagnostic under the cursor |
-| Normal | `Ctrl-h/j/k/l` | Move between Neovim splits |
+| Normal | `Ctrl-h/j/k/l` | Move to an adjacent Neovim split |
+| Terminal | `Ctrl+h/l` | Move left/right between Neovim panes |
+| Terminal | `Ctrl+j` / `Ctrl+k` | Cycle to the next / previous terminal session |
 | Normal | `Q` | Format the current paragraph with `gq` |
 | Normal | `S` | Start search and replace using the current search pattern |
 | Normal | `c` | Change text without overwriting a register |
 | Command-line | `w!!` | Write the current file through `sudo` |
 
-Press `Alt+t`, run any coding agent, then press `Ctrl-\` followed by `Ctrl-N`
+Press `Alt+grave`, run any coding agent, then press `Ctrl-\` followed by `Ctrl-N`
 to return to Neovim. Press `Alt+g` to review the agent's edits. The terminal job
 stays alive while its panel is hidden, and LF returns selected files to
 Neovim's argument list.
+
+Neovim's built-in terminal supports independent sessions without plugins.
+`Alt+Shift+t` / `:TermSplit` opens a new single-pane terminal session. If the
+panel is split, it collapses to the focused pane and keeps the other shell
+running in the background; if hidden, it opens at the bottom. `Alt+Shift+s` /
+`:TermVSplit` splits the terminal panel into two side-by-side shell panes. It
+starts a shell first if needed, and the panel keeps at most two panes visible.
+The pair remains associated when hidden or when a single session is opened.
+Selecting either member of the pair restores both panes; selecting a single
+session restores one pane. Sessions keep running while hidden. The winbar labels
+the layout as `Single view` or `Split view` and shows each session's index and
+total, such as `Terminal 2/3 | Split view | Alt+2`. `Alt+grave` hides the
+terminal panel or reopens the selected session's view. Direct `:terminal`
+commands create
+ordinary Neovim terminals outside this session switcher. Quitting Neovim stops
+the managed terminal jobs and releases their processes' memory. In terminal
+input,
+`Ctrl+h/l` moves left or right between panes, and `Ctrl+j/k` cycles through
+running terminal sessions in creation order, wrapping at either end. Moving
+between panes leaves terminal input mode; press `i` to resume. `Ctrl-\` then
+`Ctrl-N` still exits terminal input mode when you need a Neovim command.
 
 #### Vimagit mappings
 
@@ -741,11 +856,13 @@ components:
 ```sh
 ~/.config/larbs/build-suckless
 ~/.config/larbs/build-clipboard
+~/.config/larbs/build-native-tools
 ```
 
 The first script rebuilds dwm, dmenu, st, and dwmblocks. The second builds the
-C clipboard capture daemon and its dwm trigger. Restart dwm or log out and
-back in after changing window-manager key bindings or X session startup.
+C clipboard capture daemon and its dwm trigger. The third builds the NeoMutt
+contact query and indexer plus the clipboard image gallery. Restart dwm or log
+out and back in after changing window-manager key bindings or X session startup.
 Portal and Zen settings are in `.config/xdg-desktop-portal/`,
 `.config/xdg-desktop-portal-termfilechooser/`, `.config/zen/`, and
 `.local/bin/zen-browser-optimized`.

@@ -92,6 +92,7 @@ set_option bigclock none
 set_option bigclock_12hr false
 set_option bigclock_seconds false
 set_option lang larbs
+set_option waylandsessions null
 set_option text_in_center true
 set_option edge_margin 2
 set_option corner_top_left ''

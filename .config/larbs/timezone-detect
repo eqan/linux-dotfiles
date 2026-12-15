@@ -1,5 +1,6 @@
 #!/bin/sh
-# Resolve the public IP's timezone once per online transition.
+# Resolve public-IP timezone and approximate city coordinates once per online
+# transition. The city coordinates feed the weather block and radar viewer.
 
 set -eu
 
@@ -17,15 +18,60 @@ valid_zone() {
 	[ -f "/usr/share/zoneinfo/$1" ]
 }
 
-zone=$(/usr/bin/curl --fail --silent --connect-timeout 3 --max-time 8 \
-	https://ipapi.co/timezone/ 2>/dev/null || :)
-zone=$(printf '%s' "$zone" | /usr/bin/tr -d '\r\n')
+resolve_ipv4() {
+	/usr/bin/timeout 12 /usr/bin/getent ahostsv4 "$1" 2>/dev/null |
+		/usr/bin/awk 'NR == 1 { print $1 }'
+}
 
-# ipapi.co can rate-limit lookups. Fall back to another HTTPS lookup and
-# extract only its IANA timezone field without adding a JSON package.
+curl_resolved() {
+	url=$1
+	shift
+	host=${url#https://}
+	host=${host%%/*}
+	ip=$(resolve_ipv4 "$host" || :)
+	if [ -n "$ip" ]; then
+		/usr/bin/curl --resolve "$host:443:$ip" "$@" "$url"
+	else
+		/usr/bin/curl "$@" "$url"
+	fi
+}
+
+geo=$(curl_resolved https://ipapi.co/json/ --fail --silent --connect-timeout 8 --max-time 15 2>/dev/null || :)
+if printf '%s' "$geo" | /usr/bin/jq -e '
+	(.latitude | type == "number") and (.longitude | type == "number")
+' >/dev/null 2>&1; then
+	zone=$(printf '%s' "$geo" | /usr/bin/jq -r '.timezone // empty')
+	city=$(printf '%s' "$geo" | /usr/bin/jq -r '.city // .region // .country_name // ""')
+	latitude=$(printf '%s' "$geo" | /usr/bin/jq -r '.latitude')
+	longitude=$(printf '%s' "$geo" | /usr/bin/jq -r '.longitude')
+else
+	geo=$(curl_resolved 'https://ipwho.is/?fields=success,city,latitude,longitude,timezone' \
+		--fail --silent --connect-timeout 8 --max-time 15 \
+		2>/dev/null || :)
+	if printf '%s' "$geo" | /usr/bin/jq -e '
+		.success == true and (.latitude | type == "number") and (.longitude | type == "number")
+	' >/dev/null 2>&1; then
+		zone=$(printf '%s' "$geo" | /usr/bin/jq -r '.timezone.id // empty')
+		city=$(printf '%s' "$geo" | /usr/bin/jq -r '.city // ""')
+		latitude=$(printf '%s' "$geo" | /usr/bin/jq -r '.latitude')
+		longitude=$(printf '%s' "$geo" | /usr/bin/jq -r '.longitude')
+	else
+		zone=
+		city=
+		latitude=
+		longitude=
+	fi
+fi
+
+# Preserve timezone detection if providers only return a timezone field.
 if ! valid_zone "$zone"; then
-	response=$(/usr/bin/curl --fail --silent --connect-timeout 3 --max-time 8 \
-		'https://ipwho.is/?fields=timezone' 2>/dev/null || :)
+	zone=$(curl_resolved https://ipapi.co/timezone/ \
+		--fail --silent --connect-timeout 8 --max-time 15 2>/dev/null || :)
+	zone=$(printf '%s' "$zone" | /usr/bin/tr -d '\r\n')
+fi
+if ! valid_zone "$zone"; then
+	response=$(curl_resolved 'https://ipwho.is/?fields=timezone' \
+		--fail --silent --connect-timeout 8 --max-time 15 2>/dev/null || :)
 	zone=$(printf '%s' "$response" | /usr/bin/tr '\n' ' ' | \
 		/usr/bin/sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"\\]*\)".*/\1/p')
 fi
@@ -33,10 +79,25 @@ fi
 valid_zone "$zone" || exit 1
 [ "$(/usr/bin/nmcli networking connectivity 2>/dev/null || :)" = full ] || exit 0
 
-current=$(/usr/bin/timedatectl show --property=Timezone --value)
+localtime=$(/usr/bin/readlink -f /etc/localtime 2>/dev/null || :)
+case $localtime in
+	/usr/share/zoneinfo/*) current=${localtime#/usr/share/zoneinfo/} ;;
+	*) current= ;;
+esac
 if [ "$zone" != "$current" ]; then
-	/usr/bin/timedatectl set-timezone "$zone"
+	/usr/bin/ln -sfn "/usr/share/zoneinfo/$zone" /etc/localtime
 fi
 
 printf '%s\n' "$zone" >/run/larbs-timezone-online
+if [ -n "${latitude:-}" ] && [ -n "${longitude:-}" ] && [ -n "${city:-}" ]; then
+	/usr/bin/jq -cn --arg city "$city" --arg zone "$zone" \
+		--argjson latitude "$latitude" --argjson longitude "$longitude" \
+		'{city:$city,timezone:$zone,latitude:$latitude,longitude:$longitude}' \
+		>/run/larbs-weather-location.tmp
+	/usr/bin/chmod 0644 /run/larbs-weather-location.tmp
+	/usr/bin/mv -f /run/larbs-weather-location.tmp /run/larbs-weather-location
+else
+	/usr/bin/rm -f /run/larbs-weather-location
+fi
+/usr/bin/pkill -RTMIN+25 -x dwmblocks 2>/dev/null || true
 /usr/bin/logger -t larbs-timezone "Detected timezone $zone from public IP."

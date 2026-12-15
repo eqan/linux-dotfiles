@@ -13,23 +13,39 @@ command -v yay >/dev/null 2>&1 || {
 	exit 1
 }
 
-sudo timedatectl set-timezone Europe/Paris
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+case $pid1 in
+	openrc-init)
+		init_mode=openrc
+		sudo ln -sfn /usr/share/zoneinfo/Europe/Paris /etc/localtime
+		;;
+	systemd)
+		init_mode=systemd
+		sudo timedatectl set-timezone Europe/Paris
+		;;
+	*) echo "Unsupported init system (PID 1 is '$pid1')." >&2; exit 1 ;;
+esac
 
 # Install the full graphical stack and every runtime/build dependency used by
 # the repository's dwm, dmenu, st, dwmblocks, clipboard, and desktop helpers.
-sudo pacman -S --needed --noconfirm \
-	base-devel curl kbd fzf highlight file python-gobject \
-	bluez bluez-utils power-profiles-daemon gammastep ly os-prober networkmanager \
+if ! command -v reflector >/dev/null 2>&1; then
+	sudo pacman -Syu --needed --noconfirm reflector
+fi
+sudo "$HOME/.config/larbs/configure-mirrors"
+
+sudo pacman -Syu --needed --noconfirm \
+	base-devel curl kbd fzf jq highlight file python-gobject inetutils reflector brightnessctl \
+	bluez bluez-utils gammastep ly os-prober networkmanager \
 	linux-lts pacman-contrib timeshift cronie grub efibootmgr \
 	xorg-server xorg-xinit xorg-xrandr xorg-xsetroot xorg-xrdb xorg-xprop \
 	xorg-xset xorg-xmodmap xorg-setxkbmap xorg-xinput xf86-input-synaptics \
 	libx11 libxft libxinerama libxfixes libxrender libxext libxrandr libxcb \
 	xcb-util xcb-util-renderutil xcb-util-wm \
-	freetype2 fontconfig harfbuzz pkgconf gtk3 sqlite \
+	freetype2 fontconfig harfbuzz pkgconf gtk3 sqlite gmime3 libutf8proc \
 	dunst unclutter xwallpaper xcape xclip xdotool \
 	maim nsxiv slop tesseract tesseract-data-eng arandr bc psmisc \
-	htop screenkey slock pulsemixer shellcheck \
-	mpv ffmpeg ffmpegthumbnailer chafa bat poppler ueberzugpp v4l-utils \
+	htop fastfetch screenkey slock pulsemixer shellcheck \
+	mpv yt-dlp ytfzf ffmpeg ffmpegthumbnailer chafa bat poppler ueberzugpp v4l-utils \
 	intel-media-driver libva-utils libjpeg-turbo \
 	pipewire pipewire-pulse pipewire-audio wireplumber libnotify \
 	xdg-desktop-portal xdg-desktop-portal-gtk xdg-utils lf \
@@ -41,6 +57,42 @@ sudo pacman -S --needed --noconfirm \
 	mpd mpc ncmpcpp newsboat socat transmission-cli \
 	ntfs-3g udisks2 cryptsetup podman distrobox
 
+if [ "$init_mode" = openrc ]; then
+	# Arch's PPD D-Bus activation expects systemd. OpenRC uses the native EPP
+	# helper instead, so keep the systemd-only daemon out of this installation.
+	if pacman -Qq power-profiles-daemon >/dev/null 2>&1; then
+		sudo pacman -R --noconfirm power-profiles-daemon
+	fi
+else
+	sudo pacman -S --needed --noconfirm power-profiles-daemon
+fi
+
+# Compile the small database and clipboard helpers before wiring their paths
+# into NeoMutt, dwm, and the clipboard status block.
+"$HOME/.config/larbs/build-native-tools"
+
+# Desktop applications with no suitable official repository packages.
+yay -S --needed \
+	abook anydesk-bin mutt-wizard simple-mtpfs zen-browser-bin \
+	xdg-desktop-portal-termfilechooser-hunkyburrito-git
+
+# OpenRC must have the local-console Xorg fallback and core daemons ready
+# before Ly is registered on tty1. The systemd installation retains its usual
+# logind-based Xorg access and system services.
+if [ "$init_mode" = openrc ]; then
+	sudo "$HOME/.config/larbs/configure-openrc-xorg"
+	sudo "$HOME/.config/larbs/configure-openrc-core"
+	sudo "$HOME/.config/larbs/install-openrc-desktop-services"
+	sudo rc-update del anydesk default 2>/dev/null || true
+	sudo rc-service anydesk stop 2>/dev/null || true
+	sudo rc-update del mpd default 2>/dev/null || true
+else
+	# These remain available for explicit use but never start automatically.
+	sudo systemctl disable --now anydesk.service 2>/dev/null || true
+	sudo systemctl disable --now mpd.service 2>/dev/null || true
+	systemctl --user disable --now mpd.service 2>/dev/null || true
+fi
+
 # Install the pinned upstream Ly release that implements this theme's corner
 # layout, preferring the checksum-pinned release binary and building from source
 # only when the hosted binary is unavailable. Keep pacman's files intact.
@@ -48,18 +100,8 @@ sudo pacman -S --needed --noconfirm \
 "$HOME/.config/larbs/build-ly-upstream"
 sudo "$HOME/.config/larbs/install-ly-upstream"
 
-# Desktop applications with no suitable official repository packages.
-yay -S --needed \
-	abook anydesk-bin cursor-bin mutt-wizard simple-mtpfs stig zen-browser-bin \
-	xdg-desktop-portal-termfilechooser-hunkyburrito-git
-
 # Build the pinned NeoMutt release with the native live recipient popup.
 "$HOME/.config/larbs/install-neomutt-live"
-
-# These remain available for explicit use but never start automatically.
-sudo systemctl disable --now anydesk.service 2>/dev/null || true
-sudo systemctl disable --now mpd.service 2>/dev/null || true
-systemctl --user disable --now mpd.service 2>/dev/null || true
 
 # Install the pinned Docxy binary used by LF's DOCX previewer.
 "$HOME/.config/larbs/install-docxy"
@@ -73,16 +115,24 @@ for package in copyq clipnotify gtk-theme-arc-gruvbox-git lightdm-gtk-greeter li
 		sudo pacman -Rns --noconfirm "$package"
 	fi
 done
-sudo systemctl disable lightdm.service 2>/dev/null || true
-sudo systemctl enable ly@tty1.service
+if [ "$init_mode" = openrc ]; then
+	sudo rc-update del lightdm default 2>/dev/null || true
+	sudo rc-update add ly default
+	sudo rc-update del agetty.tty1 default 2>/dev/null || true
+else
+	sudo systemctl disable lightdm.service 2>/dev/null || true
+	sudo systemctl enable ly@tty1.service
+fi
 
 # Install the LTS fallback, pre-transaction snapshots, and package cache
 # retention. This X210Ai safety layer requires an ext4 root filesystem.
 sudo "$HOME/.config/larbs/install-system-stability"
 
-sudo systemctl enable --now bluetooth.service
-sudo systemctl enable --now power-profiles-daemon.service
-sudo systemctl enable --now NetworkManager.service
+if [ "$init_mode" = systemd ]; then
+	sudo systemctl enable --now bluetooth.service
+	sudo systemctl enable --now power-profiles-daemon.service
+	sudo systemctl enable --now NetworkManager.service
+fi
 sudo install -Dm644 "$HOME/.config/larbs/30-wifi-powersave.conf" \
 	/etc/NetworkManager/conf.d/30-wifi-powersave.conf
 sudo nmcli general reload
@@ -123,11 +173,12 @@ map R rename
 LFRCEOF
 
 chmod 755 "$HOME/.config/x210ai/x210ai-power"
-systemctl --user daemon-reload
-systemctl --user enable --now pipewire.socket pipewire-pulse.socket wireplumber.service
-systemctl --user enable --now bluetooth-autoconnect.service
-systemctl --user enable --now x210ai-power.service
-
+if [ "$init_mode" = systemd ]; then
+	systemctl --user daemon-reload
+	systemctl --user enable --now pipewire.socket pipewire-pulse.socket wireplumber.service
+	systemctl --user enable --now bluetooth-autoconnect.service
+	systemctl --user enable --now x210ai-power.service
+fi
 "$HOME/.local/bin/zen-tune"
 
 # Keep the searchable shortcut catalog in sync with the compiled dwm config.
@@ -135,15 +186,16 @@ shortcut_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"
 install -Dm644 "$HOME/.config/larbs/dwm-shortcuts" "$shortcut_file"
 
 for helper in \
-	anydesk-start anydesk-stop arch-update compiler markdown-mermaid neomutt-address-query mail-address-index neomutt-sendmail neomutt-editor dmenusnippet cursor bluetooth-autoconnect btmenu btstatus brightness-step \
+	anydesk-start anydesk-stop arch-update compiler markdown-mermaid neomutt-address-query mail-address-index neomutt-sendmail neomutt-editor dmenusnippet stop-ai-agents bluetooth-autoconnect btmenu btstatus brightness-step mpd-start mpd-stop \
+	larbs-service \
 	camview camview-box clipboard-copy clipboard-images \
 	displayselect dmenurecord dmenuunicode lfub mounter nightlight \
 	pauseallmpv remapd remaps ros2box setbg shortcuts-edit shortcuts-menu \
 	shutdown sysact td-toggle topdf torwrap unmounter zen-browser-optimized zen-tune \
 	statusbar/sb-battery statusbar/sb-bluetooth statusbar/sb-brightness \
 	statusbar/sb-camera statusbar/sb-clipboard statusbar/sb-clock \
-	statusbar/sb-cpu statusbar/sb-internet statusbar/sb-memory \
-	statusbar/sb-nightlight statusbar/sb-volume; do
+	statusbar/sb-cpu statusbar/sb-internet statusbar/sb-memory statusbar/sb-weather \
+	statusbar/sb-nightlight statusbar/sb-volume weather-location weather-map-base weather-radar; do
 	[ -x "$HOME/.local/bin/$helper" ] || {
 		echo "Missing executable helper: $HOME/.local/bin/$helper" >&2
 		exit 1
@@ -171,7 +223,9 @@ rmdir "$HOME/.config/copyq/themes" "$HOME/.config/copyq" \
 "$HOME/.config/larbs/build-clipboard"
 
 # Keep MPD installed for explicit music controls, but leave it stopped at boot.
-systemctl --user disable --now mpd.service 2>/dev/null || true
+if [ "$init_mode" = systemd ]; then
+	systemctl --user disable --now mpd.service 2>/dev/null || true
+fi
 
 if [ -n "${DISPLAY:-}" ] && [ -x "$HOME/.local/bin/dwmblocks" ]; then
 	pkill -x dwmblocks 2>/dev/null || true

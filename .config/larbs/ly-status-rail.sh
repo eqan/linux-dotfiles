@@ -22,4 +22,4 @@ case $status in
     Full) status_suffix=' FULL' ;;
     *) status_suffix= ;;
 esac
-printf 'LIGHT %s  |  BAT %s%%%s  |' "$brightness" "$capacity" "$status_suffix"
+printf '|  LIGHT %s  |  BAT %s%%%s' "$brightness" "$capacity" "$status_suffix"

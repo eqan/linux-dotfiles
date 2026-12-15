@@ -1,0 +1,119 @@
+#!/bin/sh
+# Make the Arch BlueZ daemon run under OpenRC's background/pidfile handling.
+
+set -eu
+
+usage() {
+	echo "Usage: sudo $0 [--rollback BACKUP_DIR]"
+}
+
+[ "$(id -u)" -eq 0 ] || {
+	echo "Run as root: sudo ~/.config/larbs/repair-openrc-bluetooth" >&2
+	exit 1
+}
+
+init_dir=
+for candidate in /etc/openrc/init.d /etc/init.d; do
+	if [ -d "$candidate" ]; then
+		init_dir=$candidate
+		break
+	fi
+done
+[ -n "$init_dir" ] || { echo 'OpenRC service directory is missing.' >&2; exit 1; }
+service_file=$init_dir/bluetooth
+
+if [ "${1:-}" = --rollback ]; then
+	[ "$#" -eq 2 ] || { usage >&2; exit 2; }
+	[ "$(cat "$2/state" 2>/dev/null || true)" = present ] || {
+		echo "No Bluetooth service backup found in $2." >&2
+		exit 1
+	}
+	rm -f "$service_file"
+	cp -a "$2/bluetooth.init" "$service_file"
+	echo "Restored the Bluetooth OpenRC service from $2."
+	exit 0
+fi
+
+internal=0
+if [ "${1:-}" = --in-place ]; then
+	[ "$#" -eq 1 ] || { usage >&2; exit 2; }
+	internal=1
+elif [ "$#" -ne 0 ]; then
+	usage >&2
+	exit 2
+fi
+
+[ -f "$service_file" ] || { echo "Bluetooth OpenRC service is missing: $service_file" >&2; exit 1; }
+bluetoothd=
+for candidate in /usr/lib/bluetooth/bluetoothd /usr/libexec/bluetooth/bluetoothd /usr/sbin/bluetoothd; do
+	if [ -x "$candidate" ]; then
+		bluetoothd=$candidate
+		break
+	fi
+done
+[ -n "$bluetoothd" ] || { echo 'BlueZ bluetoothd is missing; install bluez first.' >&2; exit 1; }
+
+temporary=$(mktemp "${service_file}.XXXXXX")
+trap 'rm -f "$temporary"' EXIT HUP INT TERM
+if ! awk -v binary="$bluetoothd" '
+	function emit_missing() {
+		if (!have_command) print "command=\"" binary "\""
+		if (!have_args) print "command_args=\"-n\""
+		if (!have_background) print "command_background=\"yes\""
+		if (!have_pidfile) print "pidfile=\"/run/bluetoothd.pid\""
+	}
+	/^[[:space:]]*command[[:space:]]*=/ {
+		if (!have_command) print "command=\"" binary "\""
+		have_command = 1
+		next
+	}
+	/^[[:space:]]*command_args[[:space:]]*=/ {
+		if (!have_args) print "command_args=\"-n\""
+		have_args = 1
+		next
+	}
+	/^[[:space:]]*command_background[[:space:]]*=/ {
+		if (!have_background) print "command_background=\"yes\""
+		have_background = 1
+		next
+	}
+	/^[[:space:]]*pidfile[[:space:]]*=/ {
+		if (!have_pidfile) print "pidfile=\"/run/bluetoothd.pid\""
+		have_pidfile = 1
+		next
+	}
+	/^[[:space:]]*depend[[:space:]]*\(\)[[:space:]]*\{/ {
+		if (!have_depend) {
+			emit_missing()
+			have_depend = 1
+		}
+	}
+	{ print }
+	END { if (!have_depend) exit 1 }
+' "$service_file" > "$temporary"; then
+	echo "Could not update the Bluetooth service safely: no depend() block found in $service_file" >&2
+	exit 1
+fi
+
+if cmp -s "$temporary" "$service_file"; then
+	echo 'Bluetooth OpenRC service already uses foreground mode with OpenRC pidfile tracking.'
+	exit 0
+fi
+
+backup_dir=
+if [ "$internal" -eq 0 ]; then
+	backup_parent=/var/backups/larbs-x210ai
+	install -d -m 0755 "$backup_parent"
+	backup_dir=$(mktemp -d "$backup_parent/openrc-bluetooth-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+	cp -a "$service_file" "$backup_dir/bluetooth.init"
+	echo present > "$backup_dir/state"
+fi
+
+install -o root -g root -m 0755 "$temporary" "$service_file"
+rm -f "$temporary"
+trap - EXIT HUP INT TERM
+echo 'Updated Bluetooth for OpenRC background and pidfile tracking; this does not touch the currently running systemd Bluetooth service.'
+if [ "$internal" -eq 0 ]; then
+	echo "Rollback: sudo ~/.config/larbs/repair-openrc-bluetooth --rollback '$backup_dir'"
+fi
+echo 'Reboot and select the OpenRC entry to verify startup.'

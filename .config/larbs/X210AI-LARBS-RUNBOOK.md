@@ -6,7 +6,8 @@ scripts, and suckless source trees. It does not fetch or execute Luke Smith's
 LARBS installer; LARBS is the configuration lineage only.
 
 The bootstrap targets Arch Linux, the X210Ai, desktop account `e`, an ext4
-root filesystem, and an EFI System Partition mounted at `/boot/efi`.
+root filesystem, and an EFI System Partition mounted at `/boot/efi`. It
+detects PID 1 and configures systemd or OpenRC services accordingly.
 
 ## Fresh installation
 
@@ -20,9 +21,9 @@ cd linux-dotfiles
 
 It installs the full desktop package set and selected AUR applications, copies
 the repository's configuration and helpers, and builds dwm, dmenu, st,
-dwmblocks, and the native C clipboard. It also installs Zen, Cursor, document
-preview support, and the local Glues binary. AnyDesk and MPD remain installed
-for on-demand use and are disabled at startup.
+dwmblocks, and the native C clipboard. It also installs Zen, document preview
+support, and the local Glues binary. AnyDesk and MPD remain installed for
+on-demand use and are disabled at startup.
 
 The installer configures system services and the X210Ai recovery path. The
 root-owned login and boot changes remain a separate step. After confirming
@@ -75,15 +76,47 @@ Windows detection, and regenerates GRUB:
 sudo ~/.config/larbs/install-system-boot
 ```
 
-To apply the Ly theme immediately without changing GRUB, run:
+To repair only the missing GRUB menu without reinstalling the EFI loader or
+reconfiguring Ly, run:
 
 ```sh
-sudo ~/.config/larbs/install-ly-upstream --restart
+sudo ~/.config/larbs/configure-grub-menu
 ```
 
-This restarts tty1 and ends the current graphical session. The Arch package
-files remain intact; the upstream binary is installed under `/usr/local` and
-selected through a systemd drop-in.
+This backs up `/etc/default/grub` and the generated config, enables a visible
+10-second menu, selects a lower-resolution fallback sequence for readable
+menu text, validates the new file before installing it, and keeps the existing
+first boot entry as the default. Run the preflight after it to confirm the
+timeout settings.
+
+### OpenRC and systemd
+
+The bootstrap selects service setup from PID 1. The current host reports
+`ID=arch` in `/etc/os-release` and runs `openrc-init`; it is Arch Linux using
+OpenRC, not an Artix installation. Fastfetch displays an Artix logo as a visual
+OpenRC cue while keeping the actual distro label accurate.
+
+Under OpenRC, bootstrap configures the console-only Xorg wrapper, D-Bus,
+NetworkManager, Bluetooth, Cronie, Ly on tty1, and the X-session audio and power
+watchers. tty2 remains the recovery console. PipeWire and WirePlumber start
+with the graphical session and stop when dwm exits. Brightness and Intel EPP
+use the validated root helper; `power-profiles-daemon` is not installed because
+its D-Bus service delegates startup to systemd. The same bootstrap uses logind,
+systemd services, and power-profiles-daemon when systemd is PID 1.
+
+Do not remove Arch's systemd packages. OpenRC uses Arch's `systemd-udevd`, and
+official packages may link to systemd libraries or depend on its activation
+interfaces. Keep the systemd GRUB entry as a recovery path. `configure-openrc-core`,
+`configure-openrc-xorg`, and `install-openrc-desktop-services` save backups and
+print rollback commands. Run the read-only `~/.config/larbs/preflight-x210ai`
+after bootstrap to check the branch that matches the running init.
+
+Bootstrap installs Reflector and ranks recently synced HTTPS Arch mirrors from
+France and nearby countries before it builds AUR packages. This speeds pacman
+downloads, including AUR build dependencies. yay's AUR RPC and Git URL remain
+the official `https://aur.archlinux.org` endpoint; there are no official
+geographically selectable AUR mirrors. The script keeps official global CDN
+package mirrors as fallbacks.
 
 It backs up files it changes under `/var/backups/larbs-x210ai/`. Mount the
 FAT32 EFI System Partition at `/boot/efi`; do not put `/boot` on it because
@@ -99,8 +132,8 @@ changing bootloader settings, run:
 sudo ~/.config/larbs/set-console-font
 ```
 
-After bootstrap, log out and back in so graphical applications and portal
-services share the systemd user D-Bus. Restart dwm or log in again to activate
+After bootstrap, log out and back in so graphical applications inherit the
+session D-Bus and runtime directory. Restart dwm or log in again to activate
 changed keybindings. `Super+R` opens LF in a dedicated terminal. LF opens PDFs,
 images, and media synchronously in Zathura, nsxiv, and MPV. dwm detects LF in
 the viewer process ancestry, hides the originating terminal, and restores it
@@ -139,8 +172,8 @@ files and user dotfiles separately.
 [partial-upgrade policy]: https://wiki.archlinux.org/title/Partial_upgrade
 
 If starting X manually during recovery, log in directly at the tty as `e`.
-Do not use `su - e` from a root tty: that bypasses the logind seat ownership
-that Xorg needs to open the virtual terminal.
+Do not use `su - e` from a root tty: it does not transfer the active console
+session to the desktop account.
 
 ## Known application policy
 
@@ -150,8 +183,8 @@ package includes a managed privacy policy and browser updates are handled by
 the package manager.
 
 The final configuration is intended to be committed from the home directory,
-including `.config/larbs`, `.config/x11`, `.config/zen`,
-`.config/systemd/user`, `.local/src/dwm`, `.local/src/dmenu`, `.local/src/st`,
+including `.config/larbs`, `.config/x11`, `.config/zen`, `.config/systemd/user`,
+the OpenRC service templates, `.local/src/dwm`, `.local/src/dmenu`, `.local/src/st`,
 and `.local/src/dwmblocks`.
 
 ## Bluetooth
@@ -182,17 +215,19 @@ leaves it or a dwm shortcut is used.
 Enter restores the selected item to the focused application; Escape closes the
 picker. It keeps up to 300 deduplicated entries while preserving MIME types.
 
-Install and enable the system service once on a fresh machine:
+On systemd, enable Bluetooth with:
 
 ```sh
 sudo pacman -S bluez bluez-utils
 sudo systemctl enable --now bluetooth.service
 ```
 
-Trusted paired Bluetooth devices are reconnected by the user service
-`bluetooth-autoconnect.service`. Pair and trust a device once from the
-Bluetooth menu; the service then retries it every 15 seconds when it becomes
-available.
+On OpenRC, bootstrap enables Bluetooth with `rc-update`; inspect it using
+`rc-service bluetooth status` or `rc-status --all`.
+
+Trusted paired Bluetooth devices are reconnected by the X-session helper. Pair
+and trust a device once from the Bluetooth menu; it retries periodically while
+dwm is running.
 
 After restoring the dotfiles, rebuild the suckless programs with
 `~/.config/larbs/build-suckless`, then restart dwm or log in again.

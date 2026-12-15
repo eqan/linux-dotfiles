@@ -1,0 +1,107 @@
+#!/bin/sh
+# Cached Open-Meteo status; network requests run out of band.
+
+set -u
+. "$(dirname "$0")/icons"
+
+home=${HOME:?}
+cache_root=${XDG_CACHE_HOME:-$home/.cache}/larbs/weather
+cache=$cache_root/current.json
+ttl=600
+
+location=$("$home/.local/bin/weather-location")
+WEATHER_NAME=$(printf '%s' "$location" | jq -r '.city')
+WEATHER_LAT=$(printf '%s' "$location" | jq -r '.latitude')
+WEATHER_LON=$(printf '%s' "$location" | jq -r '.longitude')
+WEATHER_TIMEZONE=$(printf '%s' "$location" | jq -r '.timezone')
+
+resolve_ipv4() {
+	timeout 12 getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
+}
+
+curl_resolved() {
+	url=$1
+	shift
+	host=${url#https://}
+	host=${host%%/*}
+	ip=$(resolve_ipv4 "$host" || :)
+	if [ -n "$ip" ]; then
+		curl --resolve "$host:443:$ip" "$@" "$url"
+	else
+		curl "$@" "$url"
+	fi
+}
+
+cache_matches_location() {
+	jq -e --argjson lat "$WEATHER_LAT" --argjson lon "$WEATHER_LON" \
+		'.larbs_location.latitude == $lat and .larbs_location.longitude == $lon' \
+		"$cache" >/dev/null 2>&1
+}
+
+refresh() {
+	force=${1:-}
+	mkdir -p "$cache_root"
+	lock=$cache_root/refresh.lock
+	mkdir "$lock" 2>/dev/null || exit 0
+	trap 'rmdir "$lock" 2>/dev/null || true' EXIT HUP INT TERM
+	if [ "$force" != force ] && [ -s "$cache" ] && cache_matches_location; then
+		modified=$(date -r "$cache" +%s 2>/dev/null || printf 0)
+		now=$(date +%s)
+		[ $((now - modified)) -ge "$ttl" ] || exit 0
+	fi
+	url="https://api.open-meteo.com/v1/forecast?latitude=$WEATHER_LAT&longitude=$WEATHER_LON&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=$WEATHER_TIMEZONE&forecast_days=1"
+	raw=$cache_root/.response.$$
+	result=$cache_root/.current.$$
+	trap 'rm -f "$raw" "$result"; rmdir "$lock" 2>/dev/null || true' EXIT HUP INT TERM
+	if curl_resolved "$url" -fsS --connect-timeout 8 --max-time 18 --retry 1 -o "$raw" &&
+		jq --arg city "$WEATHER_NAME" --arg timezone "$WEATHER_TIMEZONE" \
+			--argjson lat "$WEATHER_LAT" --argjson lon "$WEATHER_LON" \
+			'. + {larbs_location:{city:$city,timezone:$timezone,latitude:$lat,longitude:$lon}}' \
+			"$raw" > "$result" &&
+		jq -e '.current.temperature_2m != null and .daily.temperature_2m_max[0] != null' \
+			"$result" >/dev/null && mv "$result" "$cache"; then
+		pkill -RTMIN+25 -x dwmblocks 2>/dev/null || true
+	fi
+	rm -f "$raw" "$result"
+}
+
+if [ "${1:-}" = --refresh ]; then
+	refresh "${2:-}"
+	exit 0
+fi
+
+case ${BLOCK_BUTTON:-0} in
+	1) setsid -f "$home/.local/bin/weather-radar" >/dev/null 2>&1 </dev/null ;;
+	2) setsid -f sh -c '"$HOME/.local/bin/weather-location" --resolve >/dev/null 2>&1; "$HOME/.local/bin/statusbar/sb-weather" --refresh force' >/dev/null 2>&1 </dev/null ;;
+	3)
+		if [ -s "$cache" ] && cache_matches_location; then
+			temp=$(jq -r '.current.temperature_2m|round' "$cache")
+			feels=$(jq -r '.current.apparent_temperature|round' "$cache")
+			high=$(jq -r '.daily.temperature_2m_max[0]|round' "$cache")
+			low=$(jq -r '.daily.temperature_2m_min[0]|round' "$cache")
+			rain=$(jq -r '.daily.precipitation_probability_max[0]' "$cache")
+			wind=$(jq -r '.current.wind_speed_10m|round' "$cache")
+			notify-send "Weather · $WEATHER_NAME" "${temp}°C (feels ${feels}°C) · High ${high}° / low ${low}° · Rain ${rain}% · Wind ${wind} km/h\nLeft-click for recent radar · Middle-click to refresh"
+		else
+			notify-send "Weather · $WEATHER_NAME" 'Weather data is loading. Try again shortly.'
+		fi
+		;;
+esac
+
+refresh_needed=0
+if [ ! -s "$cache" ] || ! cache_matches_location; then
+	refresh_needed=1
+else
+	modified=$(date -r "$cache" +%s 2>/dev/null || printf 0)
+	if [ $(( $(date +%s) - modified )) -ge "$ttl" ]; then
+		refresh_needed=1
+	fi
+fi
+[ "$refresh_needed" -eq 0 ] || setsid -f "$0" --refresh >/dev/null 2>&1 </dev/null
+
+if [ -s "$cache" ]; then
+	temp=$(jq -r '.current.temperature_2m|round' "$cache" 2>/dev/null || printf '?')
+	printf '%s %s°\n' "$ICON_WEATHER" "$temp"
+else
+	printf '%s …\n' "$ICON_WEATHER"
+fi

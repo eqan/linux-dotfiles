@@ -3,6 +3,10 @@ set statusbar-v-padding 0
 set page-h-padding 1
 set page-v-padding 1
 set selection-clipboard clipboard
+set zoom-step 25
+set zoom-max 3000
+map + zoom in
+map <KPAdd> zoom in
 map u scroll half-up
 map d scroll half-down
 map D toggle_page_mode
@@ -16,6 +20,8 @@ map g goto top
 map [fullscreen] u scroll half-up
 map [fullscreen] d scroll half-down
 map [fullscreen] D toggle_page_mode
+map [fullscreen] + zoom in
+map [fullscreen] <KPAdd> zoom in
 map [fullscreen] r reload
 map [fullscreen] R rotate
 map [fullscreen] K zoom in

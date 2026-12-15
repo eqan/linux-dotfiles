@@ -14,9 +14,10 @@ alias \
 	winumount='env -u SUDO_ASKPASS sudo umount "$HOME/Windows"'
 
 # sudo not required for some system commands
-for command in mount umount sv pacman updatedb su shutdown poweroff reboot ; do
+for command in mount umount sv pacman updatedb su ; do
 	alias $command="sudo $command"
 done; unset command
+alias poweroff='power-action poweroff' reboot='power-action reboot' suspend='power-action suspend'
 
 se() {
 	choice="$(find ~/.local/bin -mindepth 1 -printf '%P\n' | fzf)"
@@ -60,9 +61,10 @@ alias \
 	z="zathura"
 
 alias \
+	stopai='"$HOME/.local/bin/stop-ai-agents"' \
 	lf="lfub" \
 	compress='"$HOME/.local/bin/compress"' \
-	mpd-start='systemctl --user start mpd.service' \
-	mpd-stop='systemctl --user stop mpd.service' \
+	mpd-start='mpd-start' \
+	mpd-stop='mpd-stop' \
 	magit="nvim -c MagitOnly" \
 	ref='shortcuts >/dev/null; source ${XDG_CONFIG_HOME:-$HOME/.config}/shell/shortcutrc ; source ${XDG_CONFIG_HOME:-$HOME/.config}/shell/shortcutenvrc ; source ${XDG_CONFIG_HOME:-$HOME/.config}/shell/zshnameddirrc'

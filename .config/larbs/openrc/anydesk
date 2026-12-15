@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+
+name="AnyDesk"
+description="AnyDesk remote desktop service"
+command="/usr/bin/anydesk"
+command_args="--service"
+supervisor=supervise-daemon
+respawn_period=60
+pidfile="/run/anydesk.pid"
+
+depend() {
+	need networkmanager
+}

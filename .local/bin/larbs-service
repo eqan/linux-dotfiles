@@ -1,0 +1,73 @@
+#!/bin/sh
+# Small init-system bridge for system services used by these dotfiles.
+
+set -eu
+
+usage() {
+	echo "Usage: larbs-service {start|stop|restart|status|is-active|is-enabled|enable|disable} SERVICE" >&2
+	exit 2
+}
+
+[ "$#" -eq 2 ] || usage
+action=$1
+unit=$2
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+
+case $unit in
+	NetworkManager|NetworkManager.service) service=networkmanager ;;
+	ly@tty1.service|ly.service) service=ly ;;
+	*.service) service=${unit%.service} ;;
+	*) service=$unit ;;
+esac
+
+case $action in
+	start|stop|restart|status|is-active|is-enabled|enable|disable) ;;
+	*) usage ;;
+esac
+
+if [ "$pid1" = openrc-init ]; then
+	case $service in
+		''|*[!A-Za-z0-9_.@+-]*) echo "Invalid OpenRC service name: $service" >&2; exit 2 ;;
+	esac
+	case $action in
+		is-enabled)
+			for runlevel_dir in /etc/openrc/runlevels/default /etc/runlevels/default; do
+				[ ! -e "$runlevel_dir/$service" ] && [ ! -L "$runlevel_dir/$service" ] || exit 0
+			done
+			exit 1
+			;;
+		is-active|status) rc-service "$service" status ;;
+		enable|disable)
+			rc_action=add
+			[ "$action" != disable ] || rc_action=del
+			if [ "$(id -u)" -eq 0 ]; then
+				rc-update "$rc_action" "$service" default
+			else
+				sudo rc-update "$rc_action" "$service" default
+			fi
+			;;
+		*)
+			if [ "$(id -u)" -eq 0 ]; then
+				rc-service "$service" "$action"
+			else
+				sudo rc-service "$service" "$action"
+			fi
+			;;
+	esac
+elif [ "$pid1" = systemd ]; then
+	case $action in
+		is-active) systemctl is-active --quiet "$unit" ;;
+		is-enabled) systemctl is-enabled --quiet "$unit" ;;
+		status) systemctl status --no-pager "$unit" ;;
+		enable|disable|start|stop|restart)
+			if [ "$(id -u)" -eq 0 ]; then
+				systemctl "$action" "$unit"
+			else
+				sudo systemctl "$action" "$unit"
+			fi
+			;;
+	esac
+else
+	echo "Unsupported init system (PID 1 is '$pid1')." >&2
+	exit 1
+fi

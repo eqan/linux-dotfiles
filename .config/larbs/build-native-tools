@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+source_dir="$HOME/.local/src/larbs-native"
+for dependency in sqlite3 libutf8proc gmime-3.0; do
+	if ! pkg-config --exists "$dependency"; then
+		echo "Missing native helper build dependency: $dependency" >&2
+		exit 1
+	fi
+done
+
+make -C "$source_dir" clean install PREFIX="$HOME/.local"

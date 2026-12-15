@@ -204,7 +204,9 @@ There are nine tags, active tags are highlighted in the top left.
 .ITEM
 \f(CWMod+F1\fP \(en Show this document
 .ITEM
-\f(CWMod+F2\fP \(en Watch tutorial videos on a subject
+\f(CWMod+F2\fP \(en Search YouTube with dmenu and play in mpv
+.ITEM
+\f(CWMod+Shift+F2\fP \(en Open recent precipitation radar in mpv
 .ITEM
 \f(CWMod+F3\fP \(en Select screen/display to use
 .ITEM

@@ -128,8 +128,8 @@ augroup END
 " Check file in shellcheck:
 	map <M-s> :!clear && shellcheck -x %<CR>
 
-" Open my bibliography file in split
-	map <M-b> :vsp<space>$BIB<CR>
+	" Open my bibliography file in split (Alt+b is the LF sidebar).
+	nnoremap <M-B> :vsp<space>$BIB<CR>
 	map <M-r> :vsp<space>$REFER<CR>
 
 " Replace all is aliased to S.

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Start MPD on demand with the init system's native user-service mechanism.
+
+set -eu
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+if [ "$pid1" = systemd ]; then
+	exec systemctl --user start mpd.service
+fi
+
+if pgrep -u "$(id -u)" -x mpd >/dev/null 2>&1; then
+	echo 'MPD is already running.'
+	exit 0
+fi
+exec mpd

@@ -42,20 +42,10 @@ if [ -f "$wallpaper" ]; then
 	install -Dm644 "$wallpaper" /boot/grub/larbs-wallpaper.jpg
 fi
 
-if ! grep -q '^GRUB_TIMEOUT_STYLE=' "$grub_defaults"; then
-		echo 'GRUB_TIMEOUT_STYLE=menu' >>"$grub_defaults"
-else
-	sed -i 's/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=menu/' "$grub_defaults"
-fi
-if ! grep -q '^GRUB_TIMEOUT=' "$grub_defaults"; then
-	echo 'GRUB_TIMEOUT=10' >>"$grub_defaults"
-else
-	sed -i 's/^GRUB_TIMEOUT=.*/GRUB_TIMEOUT=10/' "$grub_defaults"
-fi
 if ! grep -q '^GRUB_GFXMODE=' "$grub_defaults"; then
-	echo 'GRUB_GFXMODE=1280x720x32,auto' >>"$grub_defaults"
+	echo 'GRUB_GFXMODE=1280x800,1280x720,1024x768,auto' >>"$grub_defaults"
 else
-	sed -i 's/^GRUB_GFXMODE=.*/GRUB_GFXMODE=1280x720x32,auto/' "$grub_defaults"
+	sed -i 's/^GRUB_GFXMODE=.*/GRUB_GFXMODE=1280x800,1280x720,1024x768,auto/' "$grub_defaults"
 fi
 
 if grep -q '^#GRUB_DISABLE_OS_PROBER=' "$grub_defaults"; then
@@ -75,10 +65,16 @@ if [ -f "$wallpaper" ]; then
 	fi
 fi
 
-systemctl daemon-reload
-systemctl disable getty@tty1.service lightdm.service 2>/dev/null || true
-systemctl enable ly@tty1.service
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+if [ "$pid1" = openrc-init ]; then
+	rc-update add ly default
+	rc-update del agetty.tty1 default 2>/dev/null || true
+else
+	systemctl daemon-reload
+	systemctl disable getty@tty1.service lightdm.service 2>/dev/null || true
+	systemctl enable ly@tty1.service
+fi
 grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=Arch --recheck
-grub-mkconfig -o /boot/grub/grub.cfg
+"$user_home/.config/larbs/configure-grub-menu" --timeout 10
 
-echo "Configured LY with its Gruvbox-blue theme and key hints, large Terminus font with the matching shaded glyph, and dwm session; regenerated GRUB. Backup: $backup_dir"
+echo "Configured LY with its Gruvbox-blue theme and key hints, large Terminus font with the matching shaded glyph, dwm session, and a visible GRUB menu. Backup: $backup_dir"

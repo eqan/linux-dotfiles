@@ -1,0 +1,197 @@
+#!/bin/sh
+# Show a cached RainViewer loop immediately, then refresh it in the background.
+
+set -eu
+umask 077
+
+home=${HOME:?}
+refresh_only=0
+[ "${1:-}" != --refresh ] || refresh_only=1
+location=$("$home/.local/bin/weather-location")
+WEATHER_NAME=$(printf '%s' "$location" | jq -r '.city')
+WEATHER_LAT=$(printf '%s' "$location" | jq -r '.latitude')
+WEATHER_LON=$(printf '%s' "$location" | jq -r '.longitude')
+cache_root=${XDG_CACHE_HOME:-$home/.cache}/larbs/weather-radar
+video=$cache_root/recent-radar.mp4
+video_meta=$cache_root/recent-radar.json
+runtime_dir=${XDG_RUNTIME_DIR:-$cache_root}
+player_socket=$runtime_dir/larbs-weather-radar-$(id -u).sock
+mkdir -p "$cache_root"
+
+cache_matches_location() {
+	[ -s "$video" ] && [ -s "$video_meta" ] &&
+		jq -e --argjson lat "$WEATHER_LAT" --argjson lon "$WEATHER_LON" \
+			'.latitude == $lat and .longitude == $lon' "$video_meta" >/dev/null 2>&1
+}
+
+write_video_metadata() {
+	jq -cn --arg city "$WEATHER_NAME" --argjson lat "$WEATHER_LAT" \
+		--argjson lon "$WEATHER_LON" '{city:$city,latitude:$lat,longitude:$lon}' \
+		> "$video_meta.tmp.$$"
+	mv -f "$video_meta.tmp.$$" "$video_meta"
+}
+
+launch_radar() {
+	if send_video_to_player; then return 0; fi
+	rm -f "$player_socket"
+	setsid -f mpv --no-config --force-window=yes --loop-file=inf \
+		--no-osc --osd-level=0 --cursor-autohide=always --no-terminal \
+		--input-ipc-server="$player_socket" \
+		--title="RainViewer radar · $WEATHER_NAME" \
+		--geometry=900x700+80+80 "$video" >/dev/null 2>&1 </dev/null
+}
+
+send_video_to_player() {
+	[ -S "$player_socket" ] || return 1
+	command_json=$(jq -cn --arg file "$video" \
+		'{command:["loadfile",$file,"replace"]}')
+	printf '%s\n' "$command_json" | socat - "UNIX-CONNECT:$player_socket" >/dev/null 2>&1
+}
+
+if [ "$refresh_only" -eq 0 ] && [ -s "$video" ] &&
+	{ cache_matches_location || [ ! -s "$video_meta" ]; }; then
+	metadata_missing=0
+	[ -s "$video_meta" ] || metadata_missing=1
+	launch_radar
+	if [ "$metadata_missing" -eq 1 ]; then write_video_metadata; fi
+	modified=$(date -r "$video" +%s 2>/dev/null || printf 0)
+	if [ "$metadata_missing" -eq 1 ] || [ $(( $(date +%s) - modified )) -ge 300 ]; then
+		setsid -f "$home/.local/bin/weather-radar" --refresh >/dev/null 2>&1 </dev/null
+	fi
+	exit 0
+fi
+
+lock=$cache_root/build.lock
+if ! mkdir "$lock" 2>/dev/null; then
+	if [ "$refresh_only" -eq 0 ] && cache_matches_location; then launch_radar; fi
+	exit 0
+fi
+work=
+trap '[ -z "$work" ] || rm -rf "$work"; rmdir "$lock" 2>/dev/null || true' EXIT HUP INT TERM
+
+resolve_ipv4() {
+	timeout 3 getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
+}
+
+curl_resolved() {
+	url=$1
+	shift
+	host=${url#https://}
+	host=${host%%/*}
+	ip=$(resolve_ipv4 "$host" || :)
+	if [ -n "$ip" ]; then
+		curl --resolve "$host:443:$ip" "$@" "$url"
+	else
+		curl "$@" "$url"
+	fi
+}
+
+command -v curl >/dev/null 2>&1 || { notify-send 'Weather radar' 'curl is required.'; exit 1; }
+command -v jq >/dev/null 2>&1 || { notify-send 'Weather radar' 'jq is required.'; exit 1; }
+command -v ffmpeg >/dev/null 2>&1 || { notify-send 'Weather radar' 'ffmpeg is required.'; exit 1; }
+command -v mpv >/dev/null 2>&1 || { notify-send 'Weather radar' 'mpv is required.'; exit 1; }
+command -v python3 >/dev/null 2>&1 || { notify-send 'Weather radar' 'python3 is required for the map projection.'; exit 1; }
+
+work=$(mktemp -d "$cache_root/.build.XXXXXX")
+
+if ! error=$(curl_resolved 'https://api.rainviewer.com/public/weather-maps.json' \
+	-fsS --connect-timeout 5 --max-time 12 -o "$work/maps.json" 2>&1); then
+	notify-send 'Weather radar' "RainViewer metadata request failed: $error"
+	exit 1
+fi
+
+host=$(jq -er '.host' "$work/maps.json")
+tile_host=${host#https://}
+tile_host=${tile_host%%/*}
+jq -er '.radar.past[-8:][] | [.time, .path] | @tsv' "$work/maps.json" > "$work/frames.tsv" || {
+	notify-send 'Weather radar' 'RainViewer did not return recent radar frames for this region.'
+	exit 1
+}
+
+tile_ip=$(resolve_ipv4 "$tile_host" || :)
+tile_error='No radar tiles were downloaded.'
+index=0
+pids=
+
+download_frame() {
+	url=$1
+	output=$2
+	if [ -n "$tile_ip" ]; then
+		curl --resolve "$tile_host:443:$tile_ip" -fsS --connect-timeout 5 \
+			--max-time 12 "$url" -o "$output"
+	else
+		curl -fsS --connect-timeout 5 --max-time 12 "$url" -o "$output"
+	fi
+}
+
+while IFS="$(printf '\t')" read -r timestamp path; do
+	[ -n "$timestamp" ] && [ -n "$path" ] || continue
+	index=$((index + 1))
+	frame_index=$(printf '%03d' "$index")
+	url="${host}${path}/512/7/${WEATHER_LAT}/${WEATHER_LON}/2/1_1.png"
+	download_frame "$url" "$work/download-$frame_index.png" \
+		>"$work/download-$frame_index.log" 2>&1 &
+	pids="$pids $!"
+done < "$work/frames.tsv"
+
+for pid in $pids; do
+	wait "$pid" || true
+done
+
+count=0
+for frame_index in 001 002 003 004 005 006 007 008; do
+	if [ -s "$work/download-$frame_index.png" ]; then
+		count=$((count + 1))
+		sequence=$(printf '%03d' "$count")
+		mv "$work/download-$frame_index.png" "$work/frame-$sequence.png"
+	elif [ -s "$work/download-$frame_index.log" ]; then
+		tile_error=$(cat "$work/download-$frame_index.log")
+	fi
+done
+
+[ "$count" -ge 2 ] || {
+	notify-send 'Weather radar' "No usable recent radar tiles for $WEATHER_NAME: $tile_error"
+	exit 1
+}
+
+base_map=$work/base-map.png
+if ! "$home/.local/bin/weather-map-base" "$WEATHER_LAT" "$WEATHER_LON" "$base_map"; then
+	exit 1
+fi
+
+font_file=$(fc-match -f '%{file}' 'sans-serif' 2>/dev/null | head -n 1)
+[ -n "$font_file" ] || font_file=/usr/share/fonts/TTF/DejaVuSans.ttf
+# RainViewer currently serves its Universal Blue palette. Remap those
+# reflectivity colors into familiar green/yellow/orange/red intensity bands.
+red='if(gt(alpha(X,Y),0),if(lt(b(X,Y),32),if(gt(r(X,Y),220),if(gt(g(X,Y),175),250,if(gt(g(X,Y),120),249,239)),239),if(gt(r(X,Y),220),239,if(gt(b(X,Y),r(X,Y)),if(gt(g(X,Y),140),34,if(gt(g(X,Y),70),250,249)),34))),0)'
+green='if(gt(alpha(X,Y),0),if(lt(b(X,Y),32),if(gt(r(X,Y),220),if(gt(g(X,Y),175),204,if(gt(g(X,Y),120),115,68)),68),if(gt(r(X,Y),220),68,if(gt(b(X,Y),r(X,Y)),if(gt(g(X,Y),140),197,if(gt(g(X,Y),70),204,115)),190))),0)'
+blue='if(gt(alpha(X,Y),0),if(lt(b(X,Y),32),if(gt(r(X,Y),220),if(gt(g(X,Y),175),21,if(gt(g(X,Y),120),22,68)),68),if(gt(r(X,Y),220),68,if(gt(b(X,Y),r(X,Y)),if(gt(g(X,Y),140),94,if(gt(g(X,Y),70),21,22)),94))),0)'
+alpha='if(gt(alpha(X,Y),0),if(lt(alpha(X,Y),20),alpha(X,Y)*2,min(255,alpha(X,Y)*1.6+55)),0)'
+colorize="format=rgba,geq=r='$red':g='$green':b='$blue':a='$alpha'"
+filter="[1:v]$colorize[rain];[0:v][rain]overlay=shortest=1,"
+filter="$filter"'drawbox=x=0:y=ih-20:w=iw:h=20:color=white@0.84:t=fill,'
+filter="$filter"'drawbox=x=6:y=ih-14:w=7:h=7:color=0x22c55e:t=fill,'
+filter="$filter""drawtext=fontfile=$font_file:text='Light':fontcolor=0x334155:fontsize=8:x=17:y=h-15,"
+filter="$filter"'drawbox=x=55:y=ih-14:w=7:h=7:color=0xfacc15:t=fill,'
+filter="$filter""drawtext=fontfile=$font_file:text='Moderate':fontcolor=0x334155:fontsize=8:x=66:y=h-15,"
+filter="$filter"'drawbox=x=124:y=ih-14:w=7:h=7:color=0xf97316:t=fill,'
+filter="$filter""drawtext=fontfile=$font_file:text='Heavy':fontcolor=0x334155:fontsize=8:x=135:y=h-15,"
+filter="$filter"'drawbox=x=177:y=ih-14:w=7:h=7:color=0xef4444:t=fill,'
+filter="$filter""drawtext=fontfile=$font_file:text='Severe':fontcolor=0x334155:fontsize=8:x=188:y=h-15,"
+filter="$filter""drawtext=fontfile=$font_file:text='© OpenStreetMap contributors · © RainViewer':fontcolor=0x334155:fontsize=7:x=w-tw-4:y=h-14,"
+filter="$filter"'format=yuv420p[v]'
+
+if ! ffmpeg -hide_banner -loglevel error -y -loop 1 -framerate 2 \
+	-i "$base_map" -framerate 2 -i "$work/frame-%03d.png" \
+	-filter_complex "$filter" \
+	-map '[v]' -an -c:v libx264 -preset ultrafast -crf 27 \
+		-filter_complex_threads 1 -threads 1 -movflags +faststart \
+	"$work/radar.mp4"; then
+	notify-send 'Weather radar' 'Could not assemble the radar animation.'
+	exit 1
+fi
+mv "$work/radar.mp4" "$video"
+write_video_metadata
+
+[ "$refresh_only" -eq 1 ] || launch_radar
+if [ "$refresh_only" -eq 1 ]; then send_video_to_player || true; fi

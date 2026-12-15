@@ -1,0 +1,40 @@
+#!/bin/sh
+# One interface for common power actions under systemd and OpenRC.
+
+set -eu
+
+action=${1:-}
+case $# in
+	0|1) ;;
+	2) [ "${2:-}" = now ] || { echo 'The only accepted optional argument is: now' >&2; exit 2; } ;;
+	*) echo 'Usage: power-action {suspend|hibernate|reboot|poweroff} [now]' >&2; exit 2 ;;
+esac
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+
+case $action in
+	suspend|hibernate|reboot|poweroff) ;;
+	*) echo 'Usage: power-action {suspend|hibernate|reboot|poweroff}' >&2; exit 2 ;;
+esac
+
+if [ "$pid1" = systemd ]; then
+	exec systemctl "$action"
+fi
+
+case $action in
+	suspend)
+		exec sudo -n /usr/local/libexec/larbs-root-actions suspend
+		;;
+	reboot)
+		exec sudo -n /usr/bin/openrc-shutdown --reboot now
+		;;
+	poweroff)
+		exec sudo -n /usr/bin/openrc-shutdown --poweroff now
+		;;
+	hibernate)
+		if command -v loginctl >/dev/null 2>&1; then
+			exec loginctl hibernate
+		fi
+		echo 'Hibernate needs an OpenRC logind provider and configured resume swap.' >&2
+		exit 1
+		;;
+esac

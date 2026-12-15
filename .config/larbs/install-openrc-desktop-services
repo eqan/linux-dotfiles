@@ -1,0 +1,77 @@
+#!/bin/sh
+# Install AnyDesk as an on-demand OpenRC service; never enable it at boot.
+
+set -eu
+usage() { echo "Usage: sudo $0 [--rollback BACKUP_DIR]" >&2; }
+
+[ "$(id -u)" -eq 0 ] || {
+	echo "Run as root: sudo ~/.config/larbs/install-openrc-desktop-services" >&2
+	exit 1
+}
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+[ "$pid1" = openrc-init ] || {
+	echo "This installs an OpenRC service; PID 1 is '$pid1'. No changes made." >&2
+	exit 1
+}
+
+init_dir=
+for candidate in /etc/openrc/init.d /etc/init.d; do
+	if [ -d "$candidate" ]; then init_dir=$candidate; break; fi
+done
+[ -n "$init_dir" ] || { echo 'OpenRC init directory is missing.' >&2; exit 1; }
+runlevel_dir=
+for candidate in /etc/openrc/runlevels/default /etc/runlevels/default; do
+	if [ -d "$candidate" ]; then runlevel_dir=$candidate; break; fi
+done
+[ -n "$runlevel_dir" ] || { echo 'OpenRC default runlevel directory is missing.' >&2; exit 1; }
+
+if [ "${1:-}" = --rollback ]; then
+	[ "$#" -eq 2 ] || { usage; exit 2; }
+	backup_dir=$2
+	[ -r "$backup_dir/state" ] || { echo "Missing rollback state: $backup_dir/state" >&2; exit 1; }
+	read -r was_present was_enabled was_running < "$backup_dir/state"
+	if [ "$was_running" = no ]; then rc-service anydesk stop || true; fi
+	if [ "$was_present" = yes ]; then
+		install -m 0755 "$backup_dir/anydesk.init" "$init_dir/anydesk"
+	else
+		rm -f "$init_dir/anydesk"
+	fi
+	if [ "$was_enabled" = yes ]; then rc-update add anydesk default || true; else rc-update del anydesk default || true; fi
+	if [ "$was_running" = yes ]; then
+		rc-service anydesk status >/dev/null 2>&1 || rc-service anydesk start || true
+	else
+		rc-service anydesk stop || true
+	fi
+	echo "Restored AnyDesk OpenRC service state from $backup_dir."
+	exit 0
+fi
+[ "$#" -eq 0 ] || { usage; exit 2; }
+
+user_name=${SUDO_USER:-e}
+user_home=$(getent passwd "$user_name" | cut -d: -f6)
+[ -n "$user_home" ] || { echo "Could not find home for $user_name" >&2; exit 1; }
+source_file=$user_home/.config/larbs/openrc/anydesk
+[ -r "$source_file" ] || { echo "Missing OpenRC AnyDesk service: $source_file" >&2; exit 1; }
+[ -x /usr/bin/anydesk ] || { echo 'AnyDesk is missing; install anydesk-bin first.' >&2; exit 1; }
+command -v rc-service >/dev/null 2>&1 && command -v rc-update >/dev/null 2>&1 || {
+	echo 'OpenRC management commands are missing.' >&2
+	exit 1
+}
+
+backup_root=/var/backups/larbs-x210ai
+install -d -m 0755 "$backup_root"
+backup_dir=$(mktemp -d "$backup_root/openrc-desktop-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+if [ -e "$init_dir/anydesk" ]; then was_present=yes; cp -a "$init_dir/anydesk" "$backup_dir/anydesk.init"; else was_present=no; fi
+if [ -e "$runlevel_dir/anydesk" ] || [ -L "$runlevel_dir/anydesk" ]; then was_enabled=yes; else was_enabled=no; fi
+if rc-service anydesk status >/dev/null 2>&1; then was_running=yes; else was_running=no; fi
+printf '%s %s %s\n' "$was_present" "$was_enabled" "$was_running" >"$backup_dir/state"
+chmod 0644 "$backup_dir/state"
+
+install -m 0755 "$source_file" "$init_dir/anydesk"
+rc-update del anydesk default 2>/dev/null || true
+if rc-service anydesk status >/dev/null 2>&1; then rc-service anydesk stop; fi
+
+echo 'AnyDesk is installed as an on-demand OpenRC service and is stopped/disabled at boot.'
+echo 'OpenRC power controls use the native Intel EPP/backlight helper; PPD D-Bus activation expects systemd.'
+echo 'Start/stop AnyDesk with anydesk-start and anydesk-stop.'
+echo "Rollback: sudo ~/.config/larbs/install-openrc-desktop-services --rollback '$backup_dir'"

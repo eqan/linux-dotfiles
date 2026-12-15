@@ -1,0 +1,71 @@
+#!/bin/sh
+# Root-only validated backlight and CPU EPP helper for OpenRC sessions.
+
+set -eu
+
+operation=${1:-}
+value=${2:-}
+
+valid_number() {
+	case $1 in ''|*[!0-9]*) return 1 ;; esac
+}
+
+set_brightness() {
+	percent=$1
+	valid_number "$percent" && [ "$percent" -ge 1 ] && [ "$percent" -le 100 ] || return 2
+	for device in /sys/class/backlight/*; do
+		[ -r "$device/max_brightness" ] && [ -w "$device/brightness" ] || continue
+		maximum=$(cat "$device/max_brightness")
+		valid_number "$maximum" && [ "$maximum" -gt 0 ] || continue
+		target=$((maximum * percent / 100))
+		[ "$target" -gt 0 ] || target=1
+		printf '%s\n' "$target" >"$device/brightness"
+		return 0
+	done
+	return 1
+}
+
+step_brightness() {
+	direction=$1
+	for device in /sys/class/backlight/*; do
+		[ -r "$device/brightness" ] && [ -r "$device/max_brightness" ] && [ -w "$device/brightness" ] || continue
+		current=$(cat "$device/brightness")
+		maximum=$(cat "$device/max_brightness")
+		valid_number "$current" && valid_number "$maximum" && [ "$maximum" -gt 0 ] || continue
+		step=$(( (maximum + 9) / 10 ))
+		if [ "$direction" = up ]; then
+			target=$((current + step))
+			[ "$target" -le "$maximum" ] || target=$maximum
+		else
+			target=$((current - step))
+			[ "$target" -ge 1 ] || target=1
+		fi
+		printf '%s\n' "$target" >"$device/brightness"
+		return 0
+	done
+	return 1
+}
+
+case $operation in
+	set-percent) set_brightness "$value" ;;
+	step) case $value in up|down) step_brightness "$value" ;; *) exit 2 ;; esac ;;
+	epp)
+		case $value in power|balanced) ;;
+			*) exit 2 ;;
+		esac
+		preference=power
+		[ "$value" != balanced ] || preference=balance_performance
+		found=0
+		for file in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
+			[ -w "$file" ] || continue
+			printf '%s\n' "$preference" >"$file" || continue
+			found=1
+		done
+		[ "$found" -eq 1 ]
+		;;
+	suspend)
+		grep -qw mem /sys/power/state || { echo 'Kernel memory suspend is unavailable.' >&2; exit 1; }
+		printf 'mem\n' >/sys/power/state
+		;;
+	*) echo 'Usage: backlight-root {set-percent 1..100|step up|down|epp power|balanced|suspend}' >&2; exit 2 ;;
+esac

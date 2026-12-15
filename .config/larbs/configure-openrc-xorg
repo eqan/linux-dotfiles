@@ -1,0 +1,64 @@
+#!/bin/sh
+# Allow Xorg to acquire the display as root for local OpenRC console sessions.
+# This substitutes for logind seat permissions on this Arch/OpenRC trial.
+
+set -eu
+
+target=/etc/X11/Xwrapper.config
+
+usage() {
+	echo "Usage: sudo $0 [--rollback BACKUP_DIR]"
+}
+
+[ "$(id -u)" -eq 0 ] || {
+	echo "Run this script as root: sudo ~/.config/larbs/configure-openrc-xorg" >&2
+	exit 1
+}
+
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+[ "$pid1" = openrc-init ] || {
+	echo "This Xorg fallback is only for an OpenRC boot; PID 1 is '$pid1'." >&2
+	exit 1
+}
+
+wrapper=/usr/lib/Xorg.wrap
+[ -u "$wrapper" ] || {
+	echo "The setuid Xorg wrapper is missing: $wrapper. No configuration changed." >&2
+	exit 1
+}
+
+if [ "${1:-}" = --rollback ]; then
+	[ "$#" -eq 2 ] || { usage >&2; exit 2; }
+	backup_dir=$2
+	[ -r "$backup_dir/state" ] || { echo "Missing rollback state: $backup_dir/state" >&2; exit 1; }
+	if [ "$(cat "$backup_dir/state")" = present ]; then
+		install -m 0644 "$backup_dir/Xwrapper.config" "$target"
+	else
+		rm -f "$target"
+	fi
+	echo "Restored Xorg wrapper configuration from $backup_dir."
+	exit 0
+fi
+
+[ "$#" -eq 0 ] || { usage >&2; exit 2; }
+backup_dir=/var/backups/larbs-x210ai/openrc-xorg-$(date +%Y%m%d-%H%M%S)
+install -d -m 0755 "$backup_dir" "${target%/*}"
+if [ -e "$target" ]; then
+	cp -a "$target" "$backup_dir/Xwrapper.config"
+	echo present > "$backup_dir/state"
+else
+	echo absent > "$backup_dir/state"
+fi
+
+temporary=$(mktemp "${target}.XXXXXX")
+trap 'rm -f "$temporary"' EXIT HUP INT TERM
+cat > "$temporary" <<'CONFIG'
+# Keep X server access restricted to local physical-console sessions.
+allowed_users = console
+needs_root_rights = yes
+CONFIG
+install -o root -g root -m 0644 "$temporary" "$target"
+
+echo 'Configured Xorg.wrap for root-rights startup from a physical console under OpenRC.'
+echo "Rollback: sudo ~/.config/larbs/configure-openrc-xorg --rollback '$backup_dir'"
+echo 'This is only needed when no logind seat provider is running.'

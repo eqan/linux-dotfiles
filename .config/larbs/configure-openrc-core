@@ -1,0 +1,278 @@
+#!/bin/sh
+# Enable and start the essential OpenRC services for the X210Ai desktop.
+# Run from an OpenRC boot; the script records a reversible state snapshot.
+
+set -eu
+
+services='dbus networkmanager bluetooth cronie'
+managed_init_scripts='networkmanager bluetooth cronie'
+
+find_executable() {
+	for binary_candidate do
+		if [ -x "$binary_candidate" ]; then
+			printf '%s\n' "$binary_candidate"
+			return 0
+		fi
+	done
+	return 1
+}
+
+usage() {
+	echo "Usage: sudo $0 [--rollback BACKUP_DIR]"
+}
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Run this script as root: sudo ~/.config/larbs/configure-openrc-core" >&2
+	exit 1
+fi
+
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+if [ "${1:-}" = --rollback ]; then
+	[ "$#" -eq 2 ] || { usage >&2; exit 2; }
+	state_file=$2/state
+	[ -r "$state_file" ] || { echo "Missing rollback state: $state_file" >&2; exit 1; }
+	[ "$pid1" = openrc-init ] || {
+		echo "Rollback must run while booted with OpenRC (PID 1 is $pid1)." >&2
+		exit 1
+	}
+	service_dir=
+	for candidate in /etc/openrc/init.d /etc/init.d; do
+		if [ -d "$candidate" ]; then
+			service_dir=$candidate
+			break
+		fi
+	done
+	[ -n "$service_dir" ] || { echo 'OpenRC service directory is missing.' >&2; exit 1; }
+	while read -r service was_enabled was_running; do
+		[ -n "$service" ] || continue
+		if [ "$was_running" = no ]; then
+			rc-service "$service" stop || true
+		fi
+	done < "$state_file"
+	# Restore service definitions before reconciling their runlevel/runtime state.
+	for service in $managed_init_scripts; do
+		if [ -r "$2/$service-init-state" ]; then
+			if [ "$(cat "$2/$service-init-state")" = present ]; then
+				rm -f "$service_dir/$service"
+				cp -a "$2/$service.init" "$service_dir/$service"
+			else
+				rm -f "$service_dir/$service"
+			fi
+		fi
+	done
+	if [ -r "$2/hostname-conf-state" ]; then
+		if [ "$(cat "$2/hostname-conf-state")" = present ]; then
+			install -m 0644 "$2/hostname.conf" /etc/openrc/conf.d/hostname
+		else
+			rm -f /etc/openrc/conf.d/hostname
+		fi
+	fi
+	while read -r service was_enabled was_running; do
+		[ -n "$service" ] || continue
+		if [ "$was_enabled" = no ]; then
+			rc-update del "$service" default || true
+		else
+			rc-update add "$service" default || true
+		fi
+		if [ "$was_running" = yes ] && ! rc-service "$service" status >/dev/null 2>&1; then
+			rc-service "$service" start || true
+		fi
+	done < "$state_file"
+	echo "Restored the service states recorded in $state_file."
+	exit 0
+fi
+
+[ "$#" -eq 0 ] || { usage >&2; exit 2; }
+[ "$pid1" = openrc-init ] || {
+	echo "This setup is for an OpenRC boot; PID 1 is '$pid1'. No services changed." >&2
+	exit 1
+}
+
+init_dir=
+for candidate in /etc/openrc/init.d /etc/init.d; do
+	if [ -d "$candidate" ]; then
+		init_dir=$candidate
+		break
+	fi
+done
+[ -n "$init_dir" ] || { echo 'OpenRC service directory is missing.' >&2; exit 1; }
+runlevel_dir=
+for candidate in /etc/openrc/runlevels/default /etc/runlevels/default; do
+	if [ -d "$candidate" ]; then
+		runlevel_dir=$candidate
+		break
+	fi
+done
+[ -n "$runlevel_dir" ] || { echo 'OpenRC default runlevel directory is missing.' >&2; exit 1; }
+for service in $services; do
+	[ -x "$init_dir/$service" ] || {
+		echo "Required OpenRC service is missing: $init_dir/$service. No services changed." >&2
+		exit 1
+	}
+done
+command -v hostname >/dev/null 2>&1 || {
+	echo 'OpenRC needs the hostname command, provided by inetutils. Install it with: sudo pacman -S inetutils' >&2
+	exit 1
+}
+[ -r /etc/hostname ] || {
+	echo '/etc/hostname is missing; set the intended machine name there before enabling OpenRC services.' >&2
+	exit 1
+}
+machine_name=$(sed -n '1{s/[[:space:]]*$//;p;}' /etc/hostname)
+case $machine_name in
+	''|*[!A-Za-z0-9.-]*|.*|*.)
+		echo "Invalid hostname in /etc/hostname: '$machine_name'. No services changed." >&2
+		exit 1
+		;;
+esac
+hostname_conf=/etc/openrc/conf.d/hostname
+[ -d "${hostname_conf%/*}" ] || {
+	echo "OpenRC hostname configuration directory is missing: ${hostname_conf%/*}" >&2
+	exit 1
+}
+bluetoothd_bin=
+bluetoothd_bin=$(find_executable /usr/lib/bluetooth/bluetoothd /usr/libexec/bluetooth/bluetoothd /usr/sbin/bluetoothd || true)
+[ -n "$bluetoothd_bin" ] || {
+	echo 'BlueZ daemon is missing. Install it with: sudo pacman -S bluez' >&2
+	exit 1
+}
+networkmanager_bin=$(find_executable /usr/bin/NetworkManager /usr/sbin/NetworkManager || true)
+[ -n "$networkmanager_bin" ] || { echo 'NetworkManager binary is missing; install networkmanager.' >&2; exit 1; }
+crond_bin=$(find_executable /usr/bin/crond /usr/sbin/crond || true)
+[ -n "$crond_bin" ] || { echo 'Cronie daemon is missing; install cronie.' >&2; exit 1; }
+for service in $managed_init_scripts; do
+	service_file=$init_dir/$service
+	[ -f "$service_file" ] && grep -Eq '^[[:space:]]*command[[:space:]]*=' "$service_file" || {
+		echo "OpenRC $service service is missing a command setting: $service_file" >&2
+		exit 1
+	}
+done
+
+backup_parent=/var/backups/larbs-x210ai
+install -d -m 0755 "$backup_parent"
+backup_dir=$(mktemp -d "$backup_parent/openrc-core-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+cp -a "$runlevel_dir" "$backup_dir/default-runlevel"
+if [ -e "$hostname_conf" ]; then
+	cp -a "$hostname_conf" "$backup_dir/hostname.conf"
+	echo present > "$backup_dir/hostname-conf-state"
+else
+	echo absent > "$backup_dir/hostname-conf-state"
+fi
+for service in $managed_init_scripts; do
+	service_file=$init_dir/$service
+	cp -a "$service_file" "$backup_dir/$service.init"
+	echo present > "$backup_dir/$service-init-state"
+done
+: > "$backup_dir/state"
+for service in $services; do
+	if [ -e "$runlevel_dir/$service" ] || [ -L "$runlevel_dir/$service" ]; then
+		was_enabled=yes
+	else
+		was_enabled=no
+	fi
+	if rc-service "$service" status >/dev/null 2>&1; then
+		was_running=yes
+	else
+		was_running=no
+	fi
+	printf '%s %s %s\n' "$service" "$was_enabled" "$was_running" >> "$backup_dir/state"
+done
+chmod 0644 "$backup_dir/state"
+
+# Arch's OpenRC service reads this file rather than /etc/hostname. Synchronize
+# its setting before services such as Bluetooth pull in the hostname service.
+hostname_tmp=$(mktemp "${hostname_conf}.XXXXXX")
+trap 'rm -f "$hostname_tmp"' EXIT HUP INT TERM
+if [ -f "$hostname_conf" ]; then
+	awk -v value="$machine_name" '
+		BEGIN { updated = 0 }
+		/^[[:space:]]*hostname[[:space:]]*=/ {
+			if (!updated) printf "hostname=\"%s\"\n", value
+			updated = 1
+			next
+		}
+		{ print }
+		END { if (!updated) printf "hostname=\"%s\"\n", value }
+	' "$hostname_conf" > "$hostname_tmp"
+else
+	printf 'hostname="%s"\n' "$machine_name" > "$hostname_tmp"
+fi
+install -o root -g root -m 0644 "$hostname_tmp" "$hostname_conf"
+rm -f "$hostname_tmp"
+trap - EXIT HUP INT TERM
+
+patch_service_command() {
+	service_file=$1
+	service_binary=$2
+	temporary=$(mktemp "${service_file}.XXXXXX") || return 1
+	if ! awk -v binary="$service_binary" '
+		/^[[:space:]]*command[[:space:]]*=/ {
+			sub(/=.*/, "=\"" binary "\"")
+			updated++
+		}
+		{ print }
+		END { if (!updated) exit 1 }
+	' "$service_file" > "$temporary"; then
+		rm -f "$temporary"
+		return 1
+	fi
+	if ! cmp -s "$temporary" "$service_file"; then
+		install -o root -g root -m 0755 "$temporary" "$service_file" || {
+			rm -f "$temporary"
+			return 1
+		}
+	fi
+	rm -f "$temporary"
+}
+
+# Resolve the daemon paths from installed Arch packages and normalize the
+# community service templates, which may still contain legacy locations.
+patch_service_command "$init_dir/networkmanager" "$networkmanager_bin" || {
+	echo "Could not update NetworkManager's service command. Backup: $backup_dir. Roll back with: sudo ~/.config/larbs/configure-openrc-core --rollback '$backup_dir'" >&2
+	exit 1
+}
+patch_service_command "$init_dir/bluetooth" "$bluetoothd_bin" || {
+	echo "Could not update Bluetooth's service command. Backup: $backup_dir. Roll back with: sudo ~/.config/larbs/configure-openrc-core --rollback '$backup_dir'" >&2
+	exit 1
+}
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+"$script_dir/repair-openrc-bluetooth" --in-place || {
+	echo "Could not configure Bluetooth background/pidfile handling. Backup: $backup_dir. Roll back with: sudo ~/.config/larbs/configure-openrc-core --rollback '$backup_dir'" >&2
+	exit 1
+}
+patch_service_command "$init_dir/cronie" "$crond_bin" || {
+	echo "Could not update Cronie's service command. Backup: $backup_dir. Roll back with: sudo ~/.config/larbs/configure-openrc-core --rollback '$backup_dir'" >&2
+	exit 1
+}
+
+# A daemon can survive an init-system trial or be started through D-Bus before
+# OpenRC owns it. Avoid making start-stop-daemon fail on that existing process;
+# the enabled service will own it normally on the next boot.
+for service in $services; do
+	if ! rc-update add "$service" default; then
+		echo "Could not enable $service. Partial service state is recorded in $backup_dir; rollback with: sudo ~/.config/larbs/configure-openrc-core --rollback '$backup_dir'" >&2
+		exit 1
+	fi
+	if rc-service "$service" status >/dev/null 2>&1; then
+		echo "$service is already active; leaving its current instance running."
+		continue
+	fi
+	process_name=
+	case $service in
+		bluetooth) process_name=bluetoothd ;;
+		networkmanager) process_name=NetworkManager ;;
+		cronie) process_name=crond ;;
+	esac
+	if [ -n "$process_name" ] && pgrep -x "$process_name" >/dev/null 2>&1; then
+		echo "$process_name is already running outside OpenRC; leaving it undisturbed. The enabled service will manage it after the next reboot."
+		continue
+	fi
+	if ! rc-service "$service" start; then
+		echo "Could not start $service. Fix the reported dependency and rerun this script; prior state is recorded in $backup_dir. Roll back with: sudo ~/.config/larbs/configure-openrc-core --rollback '$backup_dir'" >&2
+		exit 1
+	fi
+done
+
+echo 'OpenRC core services are enabled: already-running daemons were left in place, and inactive services were started.'
+echo "Rollback if needed: sudo ~/.config/larbs/configure-openrc-core --rollback '$backup_dir'"
+echo 'Check the result with: rc-status --all'

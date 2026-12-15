@@ -8,6 +8,7 @@ Usage: compress [--size SIZE] FILE [FILE ...]
 
 Create a sibling *_compressed copy. Without --size, use lossless optimization.
 With --size, find the highest encoder quality that fits the requested limit.
+Shows an animated progress indicator while compressing in an interactive terminal.
 
 Supported formats: PNG, JPEG, and PDF.
 Sizes: B, KB/MB/GB (decimal), or KiB/MiB/GiB (binary); e.g. 2MB, 750KB,
@@ -43,6 +44,46 @@ parse_size() {
 
 file_size() {
 	stat -c '%s' -- "$1"
+}
+
+run_with_progress() {
+	progress_label=$1
+	shift
+	if [ ! -t 2 ]; then
+		"$@"
+		return $?
+	fi
+
+	progress_dir=$(mktemp -d "${TMPDIR:-/tmp}/compress-progress.XXXXXX") || {
+		"$@"
+		return $?
+	}
+	"$@" >"$progress_dir/stdout" 2>"$progress_dir/stderr" &
+	progress_pid=$!
+	progress_tick=0
+	progress_seconds=0
+	while kill -0 "$progress_pid" 2>/dev/null; do
+		case $((progress_tick % 4)) in
+			0) progress_frame='|' ;;
+			1) progress_frame='/' ;;
+			2) progress_frame='-' ;;
+			3) progress_frame='+' ;;
+		esac
+		printf '\r\033[Kcompress: %s %s (%ss)' \
+			"$progress_label" "$progress_frame" "$progress_seconds" >&2
+		sleep 0.2
+		progress_tick=$((progress_tick + 1))
+		if [ $((progress_tick % 5)) -eq 0 ]; then
+			progress_seconds=$((progress_seconds + 1))
+		fi
+	done
+	wait "$progress_pid"
+	progress_status=$?
+	printf '\r\033[K' >&2
+	cat "$progress_dir/stdout"
+	cat "$progress_dir/stderr" >&2
+	rm -rf -- "$progress_dir"
+	return "$progress_status"
 }
 
 png_target() {
@@ -461,6 +502,6 @@ fi
 
 status=0
 for file do
-	compress_one "$file" || status=1
+	run_with_progress "Compressing: $file" compress_one "$file" || status=1
 done
 exit "$status"

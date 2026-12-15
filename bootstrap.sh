@@ -12,7 +12,11 @@ command -v pacman >/dev/null 2>&1 || { echo 'Arch pacman is required.' >&2; exit
 [ "$(id -u)" -ne 0 ] || { echo 'Run bootstrap.sh as your desktop user, not as root.' >&2; exit 1; }
 
 # Minimal prerequisites for yay and the repository-owned setup scripts.
-sudo pacman -S --needed --noconfirm base-devel git github-cli rsync curl neovim python
+sudo pacman -Syu --needed --noconfirm base-devel git github-cli rsync curl neovim python reflector
+
+# Set nearby official repository mirrors before installing the larger desktop
+# stack. AUR Git clones continue to use aur.archlinux.org.
+sudo "$repo_dir/.config/larbs/configure-mirrors"
 
 if ! command -v yay >/dev/null 2>&1; then
 	tmp_dir=$(mktemp -d)

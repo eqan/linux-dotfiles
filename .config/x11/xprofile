@@ -28,8 +28,8 @@ setbg &			# set the background with the `setbg` script
 
 # xcompmgr has triggered Intel Xorg rendering failures on this machine
 # (gray-screen/X-session crashes). Keep the session uncomposited for stability.
-# PipeWire runs as a systemd user service with socket activation. Starting it
-# here races systemd for the same sockets and leaves audio unavailable.
+# PipeWire is started by the systemd user units on Arch/systemd and by the
+# OpenRC X-session wrapper on OpenRC. Do not start a second copy here.
 autostart="dunst unclutter remapd"
 
 for program in $autostart; do

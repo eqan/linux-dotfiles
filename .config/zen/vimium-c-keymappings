@@ -1,0 +1,3 @@
+# Cycle Zen tabs with Alt+j / Alt+k, including while typing in page fields.
+map! <a-j> nextTab
+map! <a-k> previousTab

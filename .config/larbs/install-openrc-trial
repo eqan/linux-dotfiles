@@ -1,0 +1,206 @@
+#!/bin/sh
+# Stage a reversible, text-console-only OpenRC boot entry on Arch.
+# The normal Arch/systemd entry remains the GRUB default.
+
+set -eu
+
+usage() {
+	echo "Usage: sudo $0"
+}
+
+[ "$#" -eq 0 ] || { usage >&2; exit 2; }
+[ "$(id -u)" -eq 0 ] || {
+	echo "Run as root: sudo ~/.config/larbs/install-openrc-trial" >&2
+	exit 1
+}
+
+user_name="${SUDO_USER:-e}"
+user_home="$(getent passwd "$user_name" | cut -d: -f6)"
+[ -n "$user_home" ] && [ -x "$user_home/.config/larbs/configure-grub-menu" ] || {
+	echo "Could not find the desktop user's GRUB helper at ~/.config/larbs/configure-grub-menu." >&2
+	exit 1
+}
+
+for tool in grub-mkconfig grub-script-check python3 findmnt blkid; do
+	command -v "$tool" >/dev/null 2>&1 || {
+		echo "Required system command is missing: $tool. No boot files changed." >&2
+		exit 1
+	}
+done
+
+init_bin="$(command -v openrc-init 2>/dev/null || true)"
+rc_service="$(command -v rc-service 2>/dev/null || true)"
+openrc_shutdown="$(command -v openrc-shutdown 2>/dev/null || true)"
+[ -n "$init_bin" ] && [ -n "$rc_service" ] && [ -n "$openrc_shutdown" ] && command -v rc-update >/dev/null 2>&1 || {
+	echo "OpenRC core is not installed or is incomplete (expected openrc-init, rc-service, rc-update, and openrc-shutdown). No boot files changed." >&2
+	exit 1
+}
+init_bin="$(readlink -f "$init_bin")"
+case "$init_bin" in
+	/usr/bin/openrc-init|/usr/sbin/openrc-init) ;;
+	*) echo "Unexpected openrc-init path: $init_bin. No boot files changed." >&2; exit 1 ;;
+esac
+
+init_dir=
+for candidate in /etc/openrc/init.d /etc/init.d; do
+	if [ -d "$candidate" ]; then
+		init_dir=$candidate
+		break
+	fi
+done
+[ -n "$init_dir" ] || {
+	echo "OpenRC service directory not found. Install openrc-arch-services-git first." >&2
+	exit 1
+}
+
+for service in sysfs udev-mount udev agetty; do
+	[ -x "$init_dir/$service" ] || {
+		echo "Missing executable OpenRC service: $init_dir/$service. No boot files changed." >&2
+		exit 1
+	}
+done
+[ -x /usr/lib/systemd/systemd-udevd ] || {
+	echo "The installed Arch udev service needs /usr/lib/systemd/systemd-udevd, which is missing. No boot files changed." >&2
+	exit 1
+}
+
+grub_dir=/boot/grub
+grub_defaults=/etc/default/grub
+custom_cfg=$grub_dir/custom.cfg
+kernel=/boot/vmlinuz-linux-lts
+initramfs=/boot/initramfs-linux-lts.img
+root_uuid="$(findmnt -no UUID /)"
+[ -n "$root_uuid" ] || root_uuid="$(blkid -s UUID -o value "$(findmnt -no SOURCE /)")"
+[ -n "$root_uuid" ] || {
+	echo "Could not determine the root filesystem UUID. No boot files changed." >&2
+	exit 1
+}
+case "$root_uuid" in *[!A-Fa-f0-9-]*) echo 'Unexpected root filesystem UUID. No boot files changed.' >&2; exit 1 ;; esac
+[ -s "$kernel" ] && [ -s "$initramfs" ] && [ -d "$grub_dir" ] && [ -f "$grub_defaults" ] || {
+	echo "LTS kernel, initramfs, or GRUB files are missing. No boot files changed." >&2
+	exit 1
+}
+
+grep -q 'custom\.cfg' /etc/grub.d/41_custom 2>/dev/null || {
+	echo '/etc/grub.d/41_custom does not load custom.cfg. No boot files changed.' >&2
+	exit 1
+}
+
+for tty in tty1 tty2; do
+	link="$init_dir/agetty.$tty"
+	if [ -e "$link" ] || [ -L "$link" ]; then
+		[ "$(readlink "$link" 2>/dev/null || true)" = agetty ] || {
+			echo "$link already exists and is not the expected agetty link. No boot files changed." >&2
+			exit 1
+		}
+	fi
+done
+
+stamp=$(date +%Y%m%d-%H%M%S)
+backup_dir="/var/backups/larbs-x210ai/openrc-trial-$stamp"
+install -d -m 0755 "$backup_dir"
+if [ -e "$custom_cfg" ]; then
+	cp -a "$custom_cfg" "$backup_dir/custom.cfg"
+	custom_existed=1
+else
+	custom_existed=0
+fi
+
+restore_custom_cfg() {
+	if [ "$custom_existed" -eq 1 ]; then
+		cp -a "$backup_dir/custom.cfg" "$custom_cfg"
+	else
+		rm -f "$custom_cfg"
+	fi
+}
+
+for tty in tty1 tty2; do
+	link="$init_dir/agetty.$tty"
+	if [ ! -e "$link" ] && [ ! -L "$link" ]; then
+		ln -s agetty "$link"
+	fi
+done
+
+for service in sysfs udev-mount udev; do
+	rc-update add "$service" sysinit
+done
+for tty in tty1 tty2; do
+	rc-update add "agetty.$tty" default
+done
+
+umask 077
+temporary=$(mktemp "$grub_dir/.larbs-openrc.XXXXXX")
+trap 'rm -f "$temporary"' EXIT
+trap 'exit 1' HUP INT TERM
+OPENRC_INIT="$init_bin" ROOT_UUID="$root_uuid" CUSTOM_CFG="$custom_cfg" \
+KERNEL_PATH="$kernel" INITRAMFS_PATH="$initramfs" \
+MICROCODE_PRESENT="$([ -s /boot/intel-ucode.img ] && echo yes || echo no)" \
+python3 - "$temporary" <<'PY'
+import os
+import re
+import sys
+import tempfile
+
+target = sys.argv[1]
+path = os.environ["CUSTOM_CFG"]
+begin = "# BEGIN LARBS OPENRC TRIAL"
+end = "# END LARBS OPENRC TRIAL"
+try:
+    with open(path, encoding="utf-8") as stream:
+        old = stream.read()
+    mode = os.stat(path).st_mode & 0o777
+except FileNotFoundError:
+    old = ""
+    mode = 0o644
+
+if old.count(begin) != old.count(end) or old.count(begin) > 1:
+    raise SystemExit("custom.cfg has malformed or duplicate OpenRC trial markers")
+if begin in old:
+    old = re.sub(
+        rf"(?ms)^{re.escape(begin)}\n.*?^{re.escape(end)}\n?", "", old
+    )
+
+init = os.environ["OPENRC_INIT"]
+uuid = os.environ["ROOT_UUID"]
+kernel = os.environ["KERNEL_PATH"]
+initramfs = os.environ["INITRAMFS_PATH"]
+lines = [begin, "menuentry 'Arch Linux (OpenRC console trial, LTS)' --id arch-openrc-trial {"]
+lines += [f"    search --no-floppy --fs-uuid --set=root {uuid}"]
+lines += [f"    linux {kernel} root=UUID={uuid} rw loglevel=3 quiet init={init}"]
+images = []
+if os.environ["MICROCODE_PRESENT"] == "yes":
+    images.append("/boot/intel-ucode.img")
+images.append(initramfs)
+lines += [f"    initrd {' '.join(images)}", "}", end, ""]
+entry = "\n".join(lines)
+content = old.rstrip() + ("\n\n" if old.strip() else "") + entry
+
+with open(target, "w", encoding="utf-8") as stream:
+    stream.write(content)
+    stream.flush()
+    os.fsync(stream.fileno())
+os.chmod(target, mode)
+os.chown(target, 0, 0)
+os.replace(target, path)
+PY
+
+if ! "$user_home/.config/larbs/configure-grub-menu" --timeout 10; then
+	restore_custom_cfg
+	echo "GRUB generation failed; restored the previous custom.cfg. Existing systemd boot remains the default. Backup: $backup_dir" >&2
+	exit 1
+fi
+
+if ! grub-script-check "$grub_dir/grub.cfg" \
+	|| ! grep -q 'custom\.cfg' "$grub_dir/grub.cfg" \
+	|| ! grub-script-check "$custom_cfg" \
+	|| ! grep -q -- '--id arch-openrc-trial' "$custom_cfg" \
+	|| ! grep -q "init=$init_bin" "$custom_cfg"; then
+	restore_custom_cfg
+	echo "The generated GRUB config or custom OpenRC entry failed validation; restored custom.cfg. Existing systemd boot remains the default. Backup: $backup_dir" >&2
+	exit 1
+fi
+
+echo "Staged an OpenRC console trial in GRUB. The normal Arch/systemd entry is still the default."
+echo "Select 'Arch Linux (OpenRC console trial, LTS)' once to test tty login; Ly and the graphical session are not started in this trial."
+echo "Use '$openrc_shutdown --reboot' to reboot from the trial, or choose the normal Arch entry in GRUB to return to systemd."
+echo "Backup: $backup_dir"

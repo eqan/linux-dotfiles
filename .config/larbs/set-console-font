@@ -13,7 +13,7 @@ font_path=/usr/share/kbd/consolefonts/ter-132n.psf.gz
 vconsole_file=/etc/vconsole.conf
 
 [ -r "$font_file" ] || { echo "Terminus console font not found: $font_file" >&2; exit 1; }
-for tool in gzip psfgettable setfont systemctl; do
+for tool in gzip psfgettable setfont; do
 	command -v "$tool" >/dev/null 2>&1 || {
 		echo "Required console-font tool is missing: $tool; run the desktop bootstrap first." >&2
 		exit 1
@@ -46,7 +46,14 @@ if ! grep -Fxq "$font_setting" "$vconsole_file" 2>/dev/null; then
 	install -o root -g root -m 0644 "$tmp_file" "$vconsole_file"
 fi
 
-if systemctl restart systemd-vconsole-setup.service; then
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+if [ "$pid1" = openrc-init ]; then
+	if setfont -C /dev/tty1 "$font_file"; then
+		echo "Applied the stock 16x32 Terminus font under OpenRC; the saved vconsole setting applies on next boot."
+	else
+		echo "Saved $vconsole_file; the stock Terminus font will apply on next boot."
+	fi
+elif command -v systemctl >/dev/null 2>&1 && systemctl restart systemd-vconsole-setup.service; then
 	echo "Applied the stock 16x32 Terminus font with intact shade and block glyphs."
 elif setfont -C /dev/tty1 "$font_file"; then
 	echo "Applied Terminus to tty1 directly; the saved vconsole setting applies on next boot."

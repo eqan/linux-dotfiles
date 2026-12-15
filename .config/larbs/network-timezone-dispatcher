@@ -7,6 +7,7 @@ state=/run/larbs-timezone-online
 
 if [ "${CONNECTIVITY_STATE:-}" != FULL ]; then
 	/usr/bin/rm -f "$state"
+	/usr/bin/rm -f /run/larbs-weather-location
 	exit 0
 fi
 

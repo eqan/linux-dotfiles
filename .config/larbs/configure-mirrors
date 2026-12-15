@@ -1,0 +1,47 @@
+#!/bin/sh
+# Rank Arch repository mirrors near France for pacman and yay dependencies.
+
+set -eu
+
+[ "$(id -u)" -eq 0 ] || {
+	echo "Run as root: sudo ~/.config/larbs/configure-mirrors" >&2
+	exit 1
+}
+command -v reflector >/dev/null 2>&1 || {
+	echo 'reflector is missing; install it with: sudo pacman -S reflector' >&2
+	exit 1
+}
+
+target=/etc/pacman.d/mirrorlist
+[ -r "$target" ] || { echo "Pacman mirror list is missing: $target" >&2; exit 1; }
+backup_dir=/var/backups/larbs-x210ai
+install -d -m 0755 "$backup_dir"
+backup_file=$backup_dir/mirrorlist-$(date +%Y%m%d-%H%M%S)
+cp -a "$target" "$backup_file"
+temporary=$(mktemp "${target}.XXXXXX")
+trap 'rm -f "$temporary"' EXIT HUP INT TERM
+
+if ! reflector \
+	--country France,Germany,Belgium,Netherlands,Switzerland,Luxembourg,Austria \
+	--protocol https --latest 20 --sort rate --save "$temporary"; then
+	echo 'Reflector could not rank regional mirrors; the existing mirror list is unchanged.' >&2
+	exit 0
+fi
+
+if ! grep -qE '^[[:space:]]*Server[[:space:]]*=[[:space:]]*https://' "$temporary"; then
+	echo 'Reflector returned no usable HTTPS mirrors; the existing mirror list is unchanged.' >&2
+	exit 0
+fi
+
+# Keep the official CDN endpoints as fallback if nearby mirrors are unavailable.
+for fallback in \
+	'https://fastly.mirror.pkgbuild.com/$repo/os/$arch' \
+	'https://geo.mirror.pkgbuild.com/$repo/os/$arch'; do
+	if ! grep -Fqx "Server = $fallback" "$temporary"; then
+		printf 'Server = %s\n' "$fallback" >>"$temporary"
+	fi
+done
+install -o root -g root -m 0644 "$temporary" "$target"
+echo 'Pacman mirrors now prioritize recently synced, fast HTTPS mirrors near France, with global CDN fallbacks.'
+echo 'This also speeds yay dependency downloads; AUR Git clones still use the canonical aur.archlinux.org service.'
+echo "Previous list: $backup_file"

@@ -3,6 +3,8 @@
 
 set -u
 
+state_dir=${XDG_RUNTIME_DIR:-"$HOME/.cache"}/x210ai-power
+
 is_on_ac() {
     for supply in /sys/class/power_supply/AC* /sys/class/power_supply/ADP*; do
         [ -r "$supply/online" ] || continue
@@ -12,10 +14,31 @@ is_on_ac() {
 }
 
 apply_profile() {
+	if [ "$(ps -p 1 -o comm= | tr -d '[:space:]')" = openrc-init ]; then
+		source=power-saver
+		epp=power
+		if is_on_ac; then source=balanced; epp=balanced; fi
+		mkdir -p "$state_dir" 2>/dev/null || return 0
+		profile_state=$state_dir/profile-source
+		previous=$(cat "$profile_state" 2>/dev/null || true)
+		[ "$previous" = "$source" ] && return 0
+		if sudo -n /usr/local/libexec/larbs-root-actions epp "$epp"; then
+			printf '%s\n' "$source" >"$profile_state"
+		fi
+		return 0
+	fi
+
     profile=power-saver
     is_on_ac && profile=balanced
     current=$(powerprofilesctl get 2>/dev/null || true)
-    [ "$current" = "$profile" ] || powerprofilesctl set "$profile" >/dev/null 2>&1 || true
+    if [ "$current" != "$profile" ]; then
+        if ! powerprofilesctl set "$profile" >/dev/null 2>&1; then
+            epp=$profile
+            [ "$profile" != power-saver ] || epp=power
+            [ "$profile" != balanced ] || epp=balanced
+            sudo -n /usr/local/libexec/larbs-root-actions epp "$epp" >/dev/null 2>&1 || true
+        fi
+    fi
 }
 
 apply_refresh_rate() {
@@ -44,7 +67,11 @@ set_brightness_percent() {
 	[ "$percent" -ge 1 ] && [ "$percent" -le 100 ] || return 1
 	command -v busctl >/dev/null 2>&1 || return 1
 	session_id=$(loginctl show-user "$(id -u)" -p Display --value 2>/dev/null || true)
-	[ -n "$session_id" ] || return 1
+	if [ -z "$session_id" ]; then
+		sudo -n /usr/local/libexec/larbs-root-actions set-percent "$percent" || return 1
+		pkill -RTMIN+23 -x dwmblocks 2>/dev/null || :
+		return 0
+	fi
 	session_path=$(busctl --system call org.freedesktop.login1 \
 		/org/freedesktop/login1 org.freedesktop.login1.Manager \
 		GetSession s "$session_id" 2>/dev/null | awk -F '"' 'NF >= 2 { print $2 }')
@@ -76,7 +103,6 @@ apply_brightness_profile() {
 		percent=60
 	fi
 
-	state_dir=${XDG_RUNTIME_DIR:-"$HOME/.cache"}/x210ai-power
 	state_file=$state_dir/source
 	mkdir -p "$state_dir" 2>/dev/null || return 0
 	previous=$(cat "$state_file" 2>/dev/null || true)

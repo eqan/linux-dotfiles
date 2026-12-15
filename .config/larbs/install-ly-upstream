@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the pinned Ly build and bind it to the existing tty1 service.
+# Install the pinned Ly build and bind it to tty1 under the active init system.
 
 set -eu
 
@@ -36,6 +36,15 @@ case $version in
 	*) echo "Expected upstream Ly 1.5.0, found: $version" >&2; exit 1 ;;
 esac
 
+init_name=$(ps -p 1 -o comm= | tr -d '[:space:]')
+if [ "$init_name" = openrc-init ]; then
+	if ! grep -Eq '^[[:space:]]*allowed_users[[:space:]]*=[[:space:]]*console[[:space:]]*$' /etc/X11/Xwrapper.config 2>/dev/null \
+		|| ! grep -Eq '^[[:space:]]*needs_root_rights[[:space:]]*=[[:space:]]*yes[[:space:]]*$' /etc/X11/Xwrapper.config; then
+		echo 'OpenRC Ly needs a console-only Xorg seat fallback. Run sudo ~/.config/larbs/configure-openrc-xorg first; it backs up the current wrapper config.' >&2
+		exit 1
+	fi
+fi
+
 # Apply the stock console font and this machine's theme before validating the
 # configuration against Ly 1.5.0.
 SUDO_USER=$user_name "$user_home/.config/larbs/set-console-font"
@@ -44,9 +53,29 @@ SUDO_USER=$user_name "$user_home/.config/larbs/set-ly-theme"
 "$source_binary" --validate-config /etc/ly/config.ini
 
 binary_target=/usr/local/lib/larbs/ly/ly
-dropin_target=/etc/systemd/system/ly@.service.d/10-larbs-upstream.conf
 backup_dir=/var/backups/larbs-x210ai/ly-upstream-$(date +%Y%m%d-%H%M%S)
 changed=0
+
+if [ "$init_name" = openrc-init ]; then
+	command -v rc-update >/dev/null 2>&1 && command -v rc-service >/dev/null 2>&1 || {
+		echo 'OpenRC management commands are missing; Ly was not changed.' >&2
+		exit 1
+	}
+	openrc_run=$(command -v openrc-run 2>/dev/null || true)
+	agetty_bin=$(command -v agetty 2>/dev/null || true)
+	init_dir=
+	for candidate in /etc/openrc/init.d /etc/init.d; do
+		if [ -d "$candidate" ]; then
+			init_dir=$candidate
+			break
+		fi
+	done
+	[ -n "$openrc_run" ] && [ -n "$agetty_bin" ] && [ -n "$init_dir" ] || {
+		echo 'OpenRC or util-linux agetty is missing; Ly was not changed.' >&2
+		exit 1
+	}
+	service_target=$init_dir/ly
+fi
 
 if [ ! -f "$binary_target" ] || ! cmp -s "$source_binary" "$binary_target"; then
 	if [ -e "$binary_target" ]; then
@@ -57,9 +86,45 @@ if [ ! -f "$binary_target" ] || ! cmp -s "$source_binary" "$binary_target"; then
 	changed=1
 fi
 
-dropin_tmp=$(mktemp)
-trap 'rm -f "$dropin_tmp"' EXIT HUP INT TERM
-cat >"$dropin_tmp" <<'UNIT'
+service_tmp=$(mktemp)
+trap 'rm -f "$service_tmp"' EXIT HUP INT TERM
+
+if [ "$init_name" = openrc-init ]; then
+	cat >"$service_tmp" <<SERVICE
+#!$openrc_run
+
+name="ly"
+description="Ly TUI display manager"
+supervisor=supervise-daemon
+respawn_period=60
+pidfile=/run/ly.pid
+command=$agetty_bin
+command_args_foreground="-nl $binary_target tty1 38400 linux"
+
+depend() {
+	after agetty
+	provide display-manager
+}
+SERVICE
+	if [ ! -f "$service_target" ] || ! cmp -s "$service_tmp" "$service_target"; then
+		if [ -e "$service_target" ]; then
+			install -d -m 0755 "$backup_dir"
+			cp -a "$service_target" "$backup_dir/ly-openrc"
+		fi
+		install -D -m 0755 "$service_tmp" "$service_target"
+		changed=1
+	fi
+	rc-update add ly default
+	rc-update del agetty.tty1 default 2>/dev/null || true
+	if [ "$restart" -eq 1 ]; then
+		rc-service ly restart
+	else
+		echo 'Ly 1.5.0 is registered with OpenRC on tty1. Reboot into the OpenRC entry to test it; tty2 remains a text-console fallback.'
+		echo 'To restore tty1 console login: sudo rc-update del ly default && sudo rc-update add agetty.tty1 default'
+	fi
+else
+	dropin_target=/etc/systemd/system/ly@.service.d/10-larbs-upstream.conf
+	cat >"$service_tmp" <<'UNIT'
 [Service]
 Type=idle
 ExecStart=
@@ -78,21 +143,23 @@ SendSIGHUP=yes
 Environment=TERM=linux
 UNIT
 
-if [ ! -f "$dropin_target" ] || ! cmp -s "$dropin_tmp" "$dropin_target"; then
-	if [ -e "$dropin_target" ]; then
-		install -d -m 0755 "$backup_dir"
-		cp -a "$dropin_target" "$backup_dir/10-larbs-upstream.conf"
+	if [ ! -f "$dropin_target" ] || ! cmp -s "$service_tmp" "$dropin_target"; then
+		if [ -e "$dropin_target" ]; then
+			install -d -m 0755 "$backup_dir"
+			cp -a "$dropin_target" "$backup_dir/10-larbs-upstream.conf"
+		fi
+		install -D -m 0644 "$service_tmp" "$dropin_target"
+		changed=1
 	fi
-	install -D -m 0644 "$dropin_tmp" "$dropin_target"
-	changed=1
-fi
 
-systemctl daemon-reload
-systemctl enable ly@tty1.service
-if [ "$restart" -eq 1 ]; then
-	systemctl restart ly@tty1.service
-else
-	echo 'Ly 1.5.0 is installed. Restart it with: sudo systemctl restart ly@tty1.service'
+	# The systemd entry is retained independently for the recovery boot.
+	systemctl daemon-reload
+	systemctl enable ly@tty1.service
+	if [ "$restart" -eq 1 ]; then
+		systemctl restart ly@tty1.service
+	else
+		echo 'Ly 1.5.0 is installed. Restart it with: sudo systemctl restart ly@tty1.service'
+	fi
 fi
 
 if [ "$changed" -eq 1 ]; then

@@ -3,8 +3,19 @@
 
 set -eu
 
+user_name=${SUDO_USER:-e}
+user_home=$(getent passwd "$user_name" | cut -d: -f6)
+[ -n "$user_home" ] || { echo "Could not find home for $user_name" >&2; exit 1; }
+
 rule_file=$(mktemp)
-trap 'rm -f "$rule_file"' EXIT HUP INT TERM
-printf '%s\n' '%wheel ALL=(root) NOPASSWD: /usr/bin/shutdown' >"$rule_file"
+helper_file=$(mktemp)
+trap 'rm -f "$rule_file" "$helper_file"' EXIT HUP INT TERM
+install -m 0755 "$user_home/.config/larbs/backlight-root" "$helper_file"
+sudo install -o root -g root -m 0755 "$helper_file" /usr/local/libexec/larbs-root-actions
+cat >"$rule_file" <<'SUDOERS'
+%wheel ALL=(root) NOPASSWD: /usr/bin/shutdown
+%wheel ALL=(root) NOPASSWD: /usr/bin/openrc-shutdown --reboot now, /usr/bin/openrc-shutdown --poweroff now
+%wheel ALL=(root) NOPASSWD: /usr/local/libexec/larbs-root-actions
+SUDOERS
 sudo install -o root -g root -m 0440 "$rule_file" /etc/sudoers.d/larbs-power-actions
 sudo visudo -cf /etc/sudoers.d/larbs-power-actions

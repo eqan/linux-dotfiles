@@ -10,6 +10,7 @@ static const Block blocks[] = {
 	{"", "sb-cpu",        30, 18},
 	{"", "sb-memory",     30, 14},
 	{"", "sb-battery",    30,  3},
+	{"", "sb-weather",   600, 25},
 	{"", "sb-clock",      30,  1},
 };
 

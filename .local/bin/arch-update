@@ -36,7 +36,7 @@ if [[ ! -x /usr/local/libexec/larbs-timeshift-pacman-snapshot ]]; then
 	exit 1
 fi
 
-if ! systemctl is-active --quiet cronie.service; then
+if ! "$HOME/.local/bin/larbs-service" is-active cronie.service; then
 	echo 'Cronie is not active; start it before updating so scheduled snapshots run.' >&2
 	exit 1
 fi
@@ -105,7 +105,11 @@ printf '\n%s\n' '--- pending pacnew/pacsave files ---'
 find /etc -type f \( -name '*.pacnew' -o -name '*.pacsave' \) -print
 
 printf '\n%s\n' '--- failed system services ---'
-systemctl --failed --no-pager || true
+if [[ "$(ps -p 1 -o comm= | tr -d '[:space:]')" == openrc-init ]]; then
+	rc-status --all || true
+else
+	systemctl --failed --no-pager || true
+fi
 
 printf '\n%s\n' '--- kernel ---'
 printf 'Running: %s\n' "$(uname -r)"

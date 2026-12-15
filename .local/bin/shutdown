@@ -5,6 +5,14 @@ if [ "$#" -eq 0 ]; then
 	set -- now
 fi
 
+if [ "$(ps -p 1 -o comm= | tr -d '[:space:]')" = openrc-init ]; then
+	case "$*" in
+		now|-h\ now|--poweroff\ now) exec sudo -n /usr/bin/openrc-shutdown --poweroff now ;;
+		-r\ now|--reboot\ now) exec sudo -n /usr/bin/openrc-shutdown --reboot now ;;
+		*) echo 'OpenRC usage: shutdown [now|-h now|-r now]' >&2; exit 2 ;;
+	esac
+fi
+
 if ! output=$(sudo -n /usr/bin/shutdown "$@" 2>&1); then
 	notify-send -u critical 'Shutdown failed' "${output:-The shutdown command failed.}" 2>/dev/null || {
 		printf '%s\n' "Shutdown failed: ${output:-the shutdown command failed.}" >&2

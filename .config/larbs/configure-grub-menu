@@ -1,0 +1,140 @@
+#!/bin/sh
+# Show GRUB's menu without reinstalling the EFI loader or changing its default.
+
+set -eu
+
+timeout=10
+if [ "${1:-}" = --timeout ]; then
+	[ "$#" -eq 2 ] || { echo "Usage: sudo $0 [--timeout seconds]" >&2; exit 2; }
+	timeout=$2
+	case $timeout in ''|*[!0-9]*) echo 'Timeout must be a positive integer.' >&2; exit 2 ;; esac
+	[ "$timeout" -ge 3 ] && [ "$timeout" -le 60 ] || {
+		echo 'Timeout must be between 3 and 60 seconds.' >&2
+		exit 2
+	}
+elif [ "$#" -ne 0 ]; then
+	echo "Usage: sudo $0 [--timeout seconds]" >&2
+	exit 2
+fi
+
+[ "$(id -u)" -eq 0 ] || {
+	echo "Run as root: sudo ~/.config/larbs/configure-grub-menu [--timeout seconds]" >&2
+	exit 1
+}
+
+for tool in grub-mkconfig grub-script-check python3; do
+	command -v "$tool" >/dev/null 2>&1 || {
+		echo "Required command is missing: $tool" >&2
+		exit 1
+	}
+done
+
+defaults=/etc/default/grub
+grub_dir=/boot/grub
+grub_cfg=$grub_dir/grub.cfg
+[ -f "$defaults" ] && [ -d "$grub_dir" ] || {
+	echo 'Expected /etc/default/grub and /boot/grub; no boot files were changed.' >&2
+	exit 1
+}
+
+stamp=$(date +%Y%m%d-%H%M%S)
+backup_dir=/var/backups/larbs-x210ai/grub-menu-$stamp
+install -d -m 0755 "$backup_dir"
+cp -a "$defaults" "$backup_dir/grub-defaults"
+if [ -f "$grub_cfg" ]; then
+	cp -a "$grub_cfg" "$backup_dir/grub.cfg"
+fi
+
+umask 077
+work_dir=$(mktemp -d "$grub_dir/.larbs-menu.XXXXXX")
+cleanup() { rm -rf "$work_dir"; }
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+if ! python3 - "$defaults" "$timeout" <<'PY'
+import os
+import re
+import sys
+import tempfile
+
+path, timeout = sys.argv[1:]
+settings = {
+    "GRUB_DEFAULT": "0",
+    "GRUB_TIMEOUT_STYLE": "menu",
+    "GRUB_TIMEOUT": timeout,
+    "GRUB_GFXMODE": "1280x800,1280x720,1024x768,auto",
+}
+deprecated = {"GRUB_HIDDEN_TIMEOUT", "GRUB_HIDDEN_TIMEOUT_QUIET"}
+active = re.compile(r"^\s*(?:export\s+)?(GRUB_[A-Z0-9_]+)\s*=")
+
+with open(path, encoding="utf-8") as stream:
+    lines = stream.readlines()
+
+output = []
+seen = set()
+for line in lines:
+    match = active.match(line)
+    if not match:
+        output.append(line)
+        continue
+    key = match.group(1)
+    if key in deprecated:
+        output.append("# Disabled by configure-grub-menu: " + line)
+    elif key in settings:
+        if key not in seen:
+            output.append(f"{key}={settings[key]}\n")
+            seen.add(key)
+    else:
+        output.append(line)
+
+for key, value in settings.items():
+    if key not in seen:
+        output.append(f"{key}={value}\n")
+
+mode = os.stat(path).st_mode & 0o777
+fd, temporary = tempfile.mkstemp(prefix=".grub-defaults.", dir=os.path.dirname(path))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.writelines(output)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temporary, mode)
+    os.replace(temporary, path)
+except BaseException:
+    try:
+        os.unlink(temporary)
+    except FileNotFoundError:
+        pass
+    raise
+PY
+then
+	cp -a "$backup_dir/grub-defaults" "$defaults"
+	echo "Could not update GRUB defaults; restored the original. Backup: $backup_dir" >&2
+	exit 1
+fi
+
+if ! grub-mkconfig -o "$work_dir/grub.cfg"; then
+	cp -a "$backup_dir/grub-defaults" "$defaults"
+	echo "GRUB generation failed; restored /etc/default/grub. Existing menu remains intact. Backup: $backup_dir" >&2
+	exit 1
+fi
+
+if ! grub-script-check "$work_dir/grub.cfg" \
+	|| ! grep -q 'set timeout_style=menu' "$work_dir/grub.cfg" \
+	|| ! grep -q "set timeout=$timeout" "$work_dir/grub.cfg" \
+	|| ! grep -q '^[[:space:]]*menuentry ' "$work_dir/grub.cfg"; then
+	cp -a "$backup_dir/grub-defaults" "$defaults"
+	echo "Generated GRUB config failed its menu checks; restored /etc/default/grub and kept the existing menu. Backup: $backup_dir" >&2
+	exit 1
+fi
+
+if [ -s /boot/vmlinuz-linux-lts ] && ! grep -q 'vmlinuz-linux-lts' "$work_dir/grub.cfg"; then
+	cp -a "$backup_dir/grub-defaults" "$defaults"
+	echo "The LTS kernel is installed but missing from the generated menu; restored /etc/default/grub and kept the existing menu. Backup: $backup_dir" >&2
+	exit 1
+fi
+
+chmod 0600 "$work_dir/grub.cfg"
+chown root:root "$work_dir/grub.cfg"
+mv -f "$work_dir/grub.cfg" "$grub_cfg"
+echo "GRUB menu is visible for $timeout seconds. The first entry remains the default; Linux LTS and Windows entries are retained when present. Backup: $backup_dir"

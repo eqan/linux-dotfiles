@@ -4,6 +4,8 @@
 # Format: KEY<TAB>AREA<TAB>ACTION
 Mod+F1	Help	Search this complete shortcut catalog; type to filter and use arrows to browse
 Mod+Shift+F1	Help	Edit the active shortcut catalog in Neovim
+Mod+F2	Media	Search YouTube with dmenu and play the selected result in mpv
+Mod+Shift+F2	Weather	Open the recent RainViewer precipitation radar in mpv
 Mod+g	Notes	Open the Glues notebook in st
 Super	Keyboard	Mod means the Super / Windows key
 CapsLock tap / hold	Keyboard	Tap sends Escape; hold acts as Super
@@ -146,8 +148,14 @@ Ctrl+d / Ctrl+u (clipboard)	Clipboard	Move one page down / up in history
 i (clipboard)	Clipboard	Enter insert mode to search history
 Ctrl+Space (clipboard)	Clipboard	Toggle navigation / insert mode
 Enter / Esc (clipboard)	Clipboard	Paste the selected entry / close clipboard
-Alt+e / Alt+n (Neovim)	Neovim	Toggle the lf sidebar
-Alt+t (Neovim)	Neovim	Toggle the shell panel
+Alt+grave (Neovim)	Neovim	Toggle the shell panel
+Alt+Shift+t (Neovim)	Neovim	Open a single-pane terminal session; collapse split view
+Alt+Shift+s (Neovim)	Neovim	Split terminal panel into two side-by-side shells
+Alt+1-9 / Alt+0 (Neovim)	Neovim	Switch sessions and restore their single/split view
+Ctrl+h/l (Neovim terminal)	Neovim	Move left/right between panes; i resumes terminal input
+Ctrl+j/k (Neovim terminal)	Neovim	Cycle to next/previous terminal session
+Alt+b (Neovim)	Neovim	Toggle the lf sidebar
+Alt+Shift+b (Neovim)	Neovim	Open the bibliography in a vertical split
 Alt+g (Neovim)	Neovim	Toggle Vimagit change review
 Alt+Shift+m (Neovim)	Neovim	Open Vimagit directly
 Alt+p (Neovim)	Neovim	Preview Markdown, LaTeX, or HTML

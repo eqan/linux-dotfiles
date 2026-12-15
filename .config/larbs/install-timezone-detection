@@ -10,6 +10,9 @@ sudo install -D -o root -g root -m 0755 \
 	"$HOME/.config/larbs/timezone-detect" \
 	/usr/local/libexec/larbs-timezone-detect
 
+# Re-run the installed detector so upgrades also refresh the weather location.
+sudo rm -f /run/larbs-timezone-online /run/larbs-weather-location
+
 if [ "$(nmcli networking connectivity 2>/dev/null || :)" = full ]; then
 	sudo /usr/local/libexec/larbs-timezone-detect
 fi

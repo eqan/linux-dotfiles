@@ -1,0 +1,137 @@
+#!/bin/sh
+# Build a light, cached OpenStreetMap backdrop for the on-demand radar.
+# Only the tiles needed for the visible 512px map window are requested.
+
+set -eu
+
+[ "$#" -eq 3 ] || {
+	printf 'Usage: weather-map-base LATITUDE LONGITUDE OUTPUT.png\n' >&2
+	exit 2
+}
+
+latitude=$1
+longitude=$2
+output=$3
+zoom=7
+tile_size=256
+tile_count=$((1 << zoom))
+map_root=${XDG_CACHE_HOME:-${HOME:?}/.cache}/larbs/weather-radar/osm
+tile_url=${WEATHER_MAP_TILE_URL:-https://tile.openstreetmap.org}
+mkdir -p "$map_root"
+
+position=$(python3 - "$latitude" "$longitude" "$zoom" <<'PY'
+import math
+import sys
+
+latitude = max(-85.05112878, min(85.05112878, float(sys.argv[1])))
+longitude = float(sys.argv[2])
+zoom = int(sys.argv[3])
+scale = 256 * (1 << zoom)
+x = (longitude + 180.0) / 360.0 * scale
+y = (1.0 - math.asinh(math.tan(math.radians(latitude))) / math.pi) / 2.0 * scale
+left, top = x - 256, y - 256
+min_x, min_y = math.floor(left / 256), math.floor(top / 256)
+crop_x = round(left - min_x * 256)
+crop_y = round(top - min_y * 256)
+print(min_x, min_y, crop_x, crop_y)
+PY
+)
+IFS=' ' read -r min_x min_y crop_x crop_y <<EOF
+$position
+EOF
+
+map_cache="$map_root/backdrop-$min_x-$min_y-$crop_x-$crop_y.png"
+if [ -s "$map_cache" ]; then
+	modified=$(date -r "$map_cache" +%s 2>/dev/null || printf 0)
+	if [ $(( $(date +%s) - modified )) -lt 604800 ]; then
+		cp "$map_cache" "$output"
+		exit 0
+	fi
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/weather-map.XXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+
+resolve_ipv4() {
+	timeout 3 getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
+}
+
+tile_host=${tile_url#https://}
+tile_host=${tile_host%%/*}
+tile_ip=$(resolve_ipv4 "$tile_host" || :)
+now=$(date +%s)
+pids=
+
+fetch_tile() {
+	url=$1
+	tmp_tile=$2
+	map_tile=$3
+	if [ -n "$tile_ip" ]; then
+		curl --resolve "$tile_host:443:$tile_ip" -fsS --connect-timeout 5 \
+			--max-time 15 -A 'LARBS-weather-radar/1.0 (personal desktop)' \
+			"$url" -o "$tmp_tile"
+	else
+		curl -fsS --connect-timeout 5 --max-time 15 \
+			-A 'LARBS-weather-radar/1.0 (personal desktop)' \
+			"$url" -o "$tmp_tile"
+	fi
+	[ -s "$tmp_tile" ] && mv -f "$tmp_tile" "$map_tile"
+}
+
+for index in 0 1 2 3 4 5 6 7 8; do
+	dx=$((index % 3))
+	dy=$((index / 3))
+	x=$(((min_x + dx + tile_count) % tile_count))
+	y=$((min_y + dy))
+	map_tile="$map_root/$zoom-$x-$y.png"
+	if [ "$y" -lt 0 ] || [ "$y" -ge "$tile_count" ]; then
+		if [ ! -s "$work/blank.png" ]; then
+			ffmpeg -hide_banner -loglevel error -y -f lavfi \
+				-i 'color=c=0xf4f7fb:s=256x256' -frames:v 1 "$work/blank.png"
+		fi
+		continue
+	fi
+	modified=$(date -r "$map_tile" +%s 2>/dev/null || printf 0)
+	if [ ! -s "$map_tile" ] || [ $((now - modified)) -ge 604800 ]; then
+		tmp_tile="$work/tile-$index.download"
+		url="$tile_url/$zoom/$x/$y.png"
+		fetch_tile "$url" "$tmp_tile" "$map_tile" \
+			>"$work/tile-$index.log" 2>&1 &
+		pids="$pids $!"
+	fi
+done
+
+for pid in $pids; do
+	wait "$pid" || true
+done
+
+for index in 0 1 2 3 4 5 6 7 8; do
+	dx=$((index % 3))
+	dy=$((index / 3))
+	x=$(((min_x + dx + tile_count) % tile_count))
+	y=$((min_y + dy))
+	map_tile="$map_root/$zoom-$x-$y.png"
+	if [ "$y" -lt 0 ] || [ "$y" -ge "$tile_count" ]; then
+		ln -s "$work/blank.png" "$work/tile-$index.png"
+		continue
+	fi
+	[ -s "$map_tile" ] || {
+		rm -rf "$work"
+		trap - EXIT HUP INT TERM
+		notify-send 'Weather radar' 'Could not load the light map background.' 2>/dev/null || true
+		exit 1
+	}
+	ln -s "$map_tile" "$work/tile-$index.png"
+done
+
+ffmpeg -hide_banner -loglevel error -y \
+	-i "$work/tile-0.png" -i "$work/tile-1.png" -i "$work/tile-2.png" \
+	-i "$work/tile-3.png" -i "$work/tile-4.png" -i "$work/tile-5.png" \
+	-i "$work/tile-6.png" -i "$work/tile-7.png" -i "$work/tile-8.png" \
+	-filter_complex \
+	'[0:v][1:v][2:v][3:v][4:v][5:v][6:v][7:v][8:v]xstack=inputs=9:layout=0_0|256_0|512_0|0_256|256_256|512_256|0_512|256_512|512_512,crop=512:512:'"$crop_x"':'"$crop_y" \
+	-frames:v 1 "$output"
+
+cache_tmp="$map_cache.tmp.$$"
+cp "$output" "$cache_tmp"
+mv -f "$cache_tmp" "$map_cache"

@@ -60,6 +60,8 @@ static const Rule rules[] = {
 	/* Keep Zathura separate from coding terminals, but allow LF to swallow it. */
 	{ "org.pwmt.zathura", NULL, NULL,        0,           0,           0,          1,         -1,        0,        0,             1 },
 	{ "zen",       NULL,       NULL,          0,           0,           0,          1,         -1 },
+	/* Keep the on-demand radar viewer in a small floating window. */
+	{ NULL, NULL, "RainViewer radar", 0, 1, 0, 1, -1 },
 	/* Keep the clipboard picker visible across every workspace. */
 	{ "Clipboard-menu", NULL, NULL,          TAGMASK,     1,           0,          0,         -1,        1 },
 	/* Sticky floating webcam preview for screencasting. */
@@ -271,6 +273,8 @@ static const Key keys[] = {
 
 	{ MODKEY,			XK_F1,         spawn,                  {.v = (const char*[]){ "shortcuts-menu", NULL } } },
 	{ MODKEY|ShiftMask,	XK_F1,         spawn,                  {.v = (const char*[]){ "shortcuts-edit", NULL } } },
+	{ MODKEY,			XK_F2,         spawn,                  {.v = (const char*[]){ "ytfzf", "-D", NULL } } },
+	{ MODKEY|ShiftMask,	XK_F2,         spawn,                  {.v = (const char*[]){ "weather-radar", NULL } } },
 	{ MODKEY,			XK_F3,         spawn,                  {.v = (const char*[]){ "displayselect", NULL } } },
 	{ MODKEY,			XK_F4,         spawn,                  SHCMD(TERMINAL " -e pulsemixer; kill -44 $(pidof dwmblocks)") },
 	{ MODKEY,			XK_F5,         xrdb,                   {.v = NULL } },
@@ -306,7 +310,7 @@ static const Key keys[] = {
 	{ 0, XF86XK_AudioMicMute,                      spawn,                  SHCMD("pactl set-source-mute @DEFAULT_SOURCE@ toggle") },
 	/* { 0, XF86XK_PowerOff,                       spawn,                  {.v = (const char*[]){ "sysact", NULL } } }, */
 	{ 0, XF86XK_Calculator,                        spawn,                  {.v = (const char*[]){ TERMINAL, "-e", "bc", "-l", NULL } } },
-	{ 0, XF86XK_Sleep,                             spawn,                  {.v = (const char*[]){ "systemctl", "suspend", NULL } } },
+	{ 0, XF86XK_Sleep,                             spawn,                  SHCMD("power-action suspend") },
 	{ 0, XF86XK_WWW,                               spawn,                  {.v = (const char*[]){ BROWSER, NULL } } },
 	{ 0, XF86XK_DOS,                               spawn,                  {.v = termcmd } },
 	{ 0, XF86XK_ScreenSaver,                       spawn,                  SHCMD("slock & xset dpms force off; mpc pause; pauseallmpv") },
