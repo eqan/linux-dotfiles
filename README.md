@@ -9,6 +9,8 @@ and boot setup.
 
 <img width="2560" height="1600" alt="image" src="https://github.com/user-attachments/assets/1c595afd-ae9b-4057-8c69-4203d0d2326a" />
 
+See the [representative application screenshots](docs/screenshots/README.md). They use anonymous, synthetic demo content.
+
 ## Desktop features
 
 - **dwm workspace and layout control:** nine workspaces, several tiling
