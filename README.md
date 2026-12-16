@@ -20,7 +20,9 @@ See the [representative application screenshots](docs/screenshots/README.md). Th
   and configuration live under `.local/src/`. st keeps 2,000 lines of
   scrollback; `Alt+Up` and `Alt+Down` move through it one line at a time,
   `Alt+PageUp` and `Alt+PageDown` move a screenful, and the mouse wheel also
-  scrolls through history. Zsh provides Tab completion with an interactive
+  scrolls through history. `Ctrl+Alt+j` and `Ctrl+Alt+k` also scroll one line;
+  `Alt+Shift+l` opens URLs from the terminal; `Alt+l`
+  remains available for Neovim's LF sidebar resizing. Zsh provides Tab completion with an interactive
   selection menu and inline history suggestions while typing. Codex CLI is
   configured to retain terminal history.
 - **Glues notes sync:** Glues opens the private `eqan/notes` Git notebook by
@@ -28,27 +30,30 @@ See the [representative application screenshots](docs/screenshots/README.md). Th
   when needed, installs the prebuilt personal `glues-minimal-terminal-note-taker` binary,
   removes the upstream system package, and saves Git settings in
   `~/.glues/config`. Existing CSV settings are migrated on first launch.
-- **Zen Browser:** installed from the AUR and launched through a wrapper that
-  uses the system D-Bus and XDG portal. The Zen profile sets Roboto for Latin
-  text, Noto Nastaliq Urdu for Arabic-script text, hardware rendering, cache
-  limits, and a performance-safe subset of
-  [Betterfox's Zen prefs](https://github.com/yokoffing/Betterfox/blob/main/zen/user.js):
-  Global Privacy Control, notification prompts denied by default, and telemetry,
-  remote studies, crash uploads, and browser AI features disabled. It leaves the
-  tracking protection mode unchanged and retains Safe
-  Browsing, GPU acceleration, disk caching, and the XDG download picker. Direct
-  video links use Zen's file handler so they can be opened with the system MPV
-  default instead of Zen's standalone tab player. Bootstrap installs
-  and enables Tab Numbers and Better Unloaded Tabs in every existing Zen
-  profile. Tab Numbers show the active tab order in compact sidebars, including
-  pinned tabs; Better Unloaded Tabs dims discarded tabs. The Zen launcher adds
-  the mods to profiles created since its previous run while respecting a mod
-  you turn off in Zen; a profile created on Zen's first launch receives them
-  on the next launcher run. Sources: [Tab Numbers](https://zen-browser.app/mods/22c9ec3b-7c62-46ae-991f-c8fff5046829/),
-  [Better Unloaded Tabs](https://zen-browser.app/mods/f7c71d9a-bce2-420f-ae44-a64bd92975ab/).
-  Vimium C maps `Alt+j` / `Alt+k` to next/previous tab in all modes, including
-  focused text fields; the mappings are recorded in
-  `.config/zen/vimium-c-keymappings`.
+- **Glide Browser:** the checksum-pinned official release is installed under
+  `~/.local/opt/glide-browser/` and is the default for web links and HTML files.
+  Glide's config carries over the curated Zen fonts, XDG file picker, hardware
+  rendering, cache and process limits, privacy preferences, and disabled
+  telemetry/recommendations. Glide keeps its system-aware browser theme; the
+  custom stylesheet ports Zen's compact tab numbers and dimmed unloaded tabs,
+  shows the active Glide mode as a readable theme-matched label with a mode-color
+  accent beside the menu button, hides extension and bookmark toolbar icons, window controls, and the
+  new-tab pencil, and lets the address/search bar take the remaining toolbar
+  width. Glide starts on its default `about:newtab` page instead of restoring
+  the previous session. `Alt+j` / `Alt+k` switch
+  tabs, `Alt+1`–`Alt+9`
+  select a tab, `o` opens the current address/search bar, `/` opens find-in-page,
+  `n` / `N` move to the next/previous match, `O` and `t` open a new tab, `T`
+  searches open tabs, and `f` / `F` hint links in the current/new tab.
+  `Alt+s` opens settings, `Alt+e` opens
+  extensions, `Alt+h` toggles History, `Alt+Shift+h` opens the History Library,
+  `Alt+b` toggles Bookmarks, `Alt+Shift+d` opens Downloads, and `Alt+c` edits
+  the Glide config. In normal mode, `x` closes a tab, `X` reopens it, `J` / `K`
+  switch tabs, `H` / `L` navigate back and forward, and `r` / `R` reload. Pressing
+  Alt alone no longer reveals Firefox's menu bar. In the command panel, `Ctrl+j`
+  / `Ctrl+k` move through suggestions. Glide's project documents it as alpha.
+  Bootstrap removes the Zen package but preserves its profile data as a rollback
+  copy; Glide replaces Zen as the active browser.
 - **Terminal file selection:** browser upload and download dialogs use
   `xdg-desktop-portal-termfilechooser`, which opens `lf` in a floating `st`
   window. The default `inode/directory` application also opens `lf` in `st`.
@@ -128,7 +133,7 @@ See the [representative application screenshots](docs/screenshots/README.md). Th
   reduced for slowly changing values, and brightness switches to 60% on battery
   and 90% on AC when the power source changes. NetworkManager enables Wi-Fi
   power saving by default. Brightness refreshes on its status signal.
-  Zen uses Intel's `iHD` VA-API driver for hardware video decoding when
+  Glide uses Intel's `iHD` VA-API driver for hardware video decoding when
   `intel-media-driver` is installed.
 - **dmenu power commands:** `reboot`, `poweroff`, and `suspend` are executables
   in `~/.local/bin` that call the init-aware power helper. dmenu command search
@@ -187,7 +192,7 @@ See the [representative application screenshots](docs/screenshots/README.md). Th
   packages and Artix GRUB titles. `sudo ~/.config/larbs/cleanup-artix-openrc-leftovers`
   removes the unused systemd-only zram generator and confirmed orphan packages,
   then moves stale `/etc/systemd` unit configuration into a dated backup. It
-  keeps `artix-archlinux-support`, which Chromium and Zen need for Arch-package
+  keeps `artix-archlinux-support`, which Chromium needs for Arch-package
   compatibility, retains `cryptsetup` and Meson, and leaves
   `/etc/containers/systemd` untouched.
 
@@ -207,13 +212,35 @@ cd linux-dotfiles
 ./bootstrap.sh
 ```
 
-That single command installs the packages and AUR applications used by the
-configured desktop, including Zen and on-demand AnyDesk. It copies
-this repo's files, installs the document and Zen helpers, and builds dwm,
+That single command installs the packages and applications used by the
+configured desktop, including Glide and on-demand AnyDesk. It copies this
+repo's files, installs the document and Glide helpers, removes the Zen package
+while preserving its profile data, and builds dwm,
 dmenu, st, dwmblocks, and the native clipboard programs. AnyDesk stays
 installed but disabled at startup. The private Glues notes repo is configured
 when GitHub CLI is authenticated; otherwise sign in with `gh auth login` and
 rerun `~/.config/larbs/setup-glues-notes`.
+
+### Glide bootstrap and configuration
+
+Bootstrap runs `~/.config/larbs/install-glide`. It installs the pinned official
+Glide `0.1.67a` release for x86_64 or aarch64 after checking its SHA-256, places
+it in `~/.local/opt/glide-browser/0.1.67a/`, installs the desktop icons, and
+sets Glide as the default for web and HTML links. It removes stale Zen
+launchers and associations; bootstrap removes the Zen package while keeping its
+profile data. Rerun the helper to reapply the default-browser associations:
+
+```sh
+~/.config/larbs/install-glide
+```
+
+Launch Glide with `glide` or `glide-browser-optimized`. The latter sets the
+desktop D-Bus and XDG portal environment and selects Intel's `iHD` VA-API
+driver. The user config is `~/.config/glide/glide.ts`; its stylesheet is
+`~/.config/glide/zen-theme.css`. Press `Alt+c` in Glide to edit the config, then
+run `:config_reload` or restart Glide to apply changes. See Glide's
+[configuration guide](https://glide-browser.app/config) and
+[keymap reference](https://glide-browser.app/keys).
 
 After checking that `/boot/efi` is mounted, configure the login session and
 GRUB, then run the read-only preflight and reboot:
@@ -268,6 +295,14 @@ sudo ~/.config/larbs/set-console-font
 
 The setup details and recovery notes are in
 `.config/larbs/X210AI-LARBS-RUNBOOK.md`.
+
+## Password prompts
+
+The shell profile and X session export `SUDO_ASKPASS` to
+`.local/bin/dmenupass`, which masks password input in dmenu. Use
+`sudo -A command` for an explicit dmenu prompt; ordinary terminal `sudo`
+continues to prompt in the terminal. The bootstrap copies this helper with the
+rest of `.local/bin`.
 
 ## Terminal email
 
@@ -362,7 +397,7 @@ as one entry per job. The mode starts on the first job and shows its title and
 work arrangement separately. Each job title in the displayed message also gets
 its own annotation, for example `Senior Engineer [Switzerland (Remote)]` or
 `Platform Engineer [Not stated]`. Tab or the arrow keys move between jobs and
-other links; `c` copies the selected URL, Enter opens it in Zen Browser, Page
+other links; `c` copies the selected URL, Enter opens it in Glide Browser, Page
 Up/Page Down scroll the message, and `q`/Escape returns. The Neomutt status
 lines show `Ctrl-B: Links` as a reminder. HTML-only messages also render in the
 pager through Lynx.
@@ -461,7 +496,7 @@ held; the Menu key is another Super key.
 | `Super+Return` | Open `st` |
 | `Super+g` | Open the Glues notes notebook in `st` |
 | `Super+d` or `Super+s` | Search and launch applications with dmenu |
-| `Super+w` or `Super+b` | Launch Zen Browser |
+| `Super+w` or `Super+b` | Launch Glide Browser |
 | `Super+r` | Open `lf` in the terminal |
 | `Super+1` … `Super+9` | View a workspace |
 | `Super+Shift+1` … `Super+Shift+9` | Send the focused window to a workspace |
@@ -538,7 +573,7 @@ so GTK can process typing and navigation between batches.
 The portal configuration sends the `FileChooser` interface to the terminal
 chooser while leaving other portal interfaces on GTK. The file chooser opens
 `lf` inside a floating `st` window, so uploads and downloads stay in the
-current X session. Zen's profile enables the XDG file-picker preference. On
+current X session. Glide enables the XDG file-picker preference. On
 OpenRC, bootstrap builds the small chooser backend against `libelogind` and
 installs a user D-Bus activation entry, avoiding the AUR binary's unavailable
 `libsystemd.so.0` dependency. On systemd, the packaged AUR backend is used.
@@ -622,6 +657,7 @@ Neovim uses its built-in terminal and LSP client, the already-installed
 `lf` sidebar, and the existing Vimagit plugin for Git change review. The
 terminal is a plain shell, so run Codex, Claude Code, Aider, or another agent
 from the project directory without adding an agent-specific Neovim plugin.
+Claude Code's Vim input mode is enabled globally through its user settings.
 Rust projects use `rust-analyzer` when installed; built-in completion is
 available with `Ctrl-X Ctrl-O` in Insert mode.
 
@@ -642,7 +678,7 @@ become vector diagrams, proportionally constrained to 7 by 8 inches so tall or
 wide diagrams fit within the printable page area. Mermaid runs only for documents
 containing those fences and processes diagrams one at a time. On first use, npm
 may download the CLI into its cache, then reuses system Chromium without
-downloading a second browser. HTML starts a local server in a new Zen window;
+downloading a second browser. HTML starts a local server in a new Glide window;
 LaTeX compiles with Tectonic and opens the PDF in Zathura. For LaTeX, the same shortcut
 enables rebuilding after each save while that buffer is open. Zathura reloads the
 updated PDF automatically. `Ctrl-S` saves from Normal or Insert mode. Press
@@ -661,7 +697,8 @@ Zathura beside the terminal, for example `topdf --open report.tex`.
 
 | Key | Action |
 | --- | --- |
-| `Alt+b` | Toggle the LF sidebar; choose a file to open it in Neovim |
+| `Alt+b` | Toggle the LF sidebar in the current file's directory; choose a file to open it in Neovim |
+| `Ctrl-p` | Fuzzy-find from Neovim's launch directory with fzf; `Ctrl+j/k` move down/up; `Enter` opens it |
 | `Alt+grave` | Toggle the selected terminal panel; start a bottom shell if none exists |
 | `Alt+Shift+t` | Open a single-pane terminal session; collapse split view |
 | `Alt+Shift+s` | Split the terminal panel into two side-by-side shells |
@@ -673,6 +710,11 @@ Zathura beside the terminal, for example `topdf --open report.tex`.
 | `Alt+p` | Preview Markdown/LaTeX in Zathura; Markdown and LaTeX rebuild on save; launch HTML preview |
 | `Alt+c` | Compile the current file; `.tex` uses Tectonic |
 | `Ctrl-\`, then `Ctrl-N` | Leave terminal input mode; use `Alt+grave` to hide the panel |
+| `Alt+j` / `Alt+k` | Leave terminal input and scroll down/up one line; press `i` to resume input |
+| `Alt+y` | Copy the selected Neovim terminal buffer to the system clipboard |
+| `Ctrl+Shift+c` | Copy the selected Neovim terminal buffer to the system clipboard |
+| `Alt+o` | Choose terminal output from the selected Neovim terminal with dmenu and copy it |
+| `Ctrl+o` | In Claude Code, invoke `/copy` to copy its latest response |
 | `Alt+l`, then `r` | Rename the symbol under the cursor (Rust LSP) |
 | `Alt+l`, then `a` | Show available code actions (Rust LSP) |
 | `Alt+l`, then `d` | Show the diagnostic under the cursor (Rust LSP) |
@@ -717,7 +759,8 @@ as `:edit`, `:split`, and `:vsplit`.
 | Normal and Terminal | `Alt+Shift+s` | Split the terminal panel into two side-by-side shells |
 | Normal and Terminal | `Alt+1`–`Alt+9` | Switch to the matching session and restore its view |
 | Normal and Terminal | `Alt+0` | Switch to session 10 and restore its view |
-| Normal | `Alt+b` | Toggle the LF file sidebar |
+| Normal | `Alt+b` | Toggle the LF file sidebar in the current file's directory |
+| Normal | `Ctrl-p` | Fuzzy-find from Neovim's launch directory with fzf; `Ctrl+j/k` move down/up; `Enter` opens it |
 | Terminal | `Alt+b` | Close the LF file sidebar |
 | Normal | `Alt+h` | Toggle the status line, ruler, and command display |
 | Normal | `Alt+Shift+m` | Open Vimagit directly |
@@ -734,6 +777,12 @@ as `:edit`, `:split`, and `:vsplit`.
 | Normal | `Ctrl-h/j/k/l` | Move to an adjacent Neovim split |
 | Terminal | `Ctrl+h/l` | Move left/right between Neovim panes |
 | Terminal | `Ctrl+j` / `Ctrl+k` | Cycle to the next / previous terminal session |
+| Terminal (LF sidebar) | `Alt+h` / `Alt+l` | Shrink/expand the LF sidebar by four columns |
+| Terminal | `Alt+j` / `Alt+k` | Leave terminal input and scroll down/up one line; press `i` to resume input |
+| Terminal | `Alt+y` | Copy the terminal buffer to the system clipboard |
+| Terminal | `Ctrl+Shift+c` | Copy the terminal buffer to the system clipboard |
+| Terminal | `Alt+o` | Choose terminal output with dmenu and copy it |
+| Terminal | `Ctrl+o` | Copy Claude Code's latest response using `/copy` |
 | Normal | `Q` | Format the current paragraph with `gq` |
 | Normal | `S` | Start search and replace using the current search pattern |
 | Normal | `c` | Change text without overwriting a register |
@@ -873,9 +922,10 @@ The first script rebuilds dwm, dmenu, st, and dwmblocks. The second builds the
 C clipboard capture daemon and its dwm trigger. The third builds the NeoMutt
 contact query and indexer plus the clipboard image gallery. Restart dwm or log
 out and back in after changing window-manager key bindings or X session startup.
-Portal and Zen settings are in `.config/xdg-desktop-portal/`,
-`.config/xdg-desktop-portal-termfilechooser/`, `.config/zen/`, and
-`.local/bin/zen-browser-optimized`.
+Portal and browser settings are in `.config/xdg-desktop-portal/`,
+`.config/xdg-desktop-portal-termfilechooser/`, and `.config/glide/`.
+`.config/zen/` remains as the source of the migrated preferences and Vimium C
+maps; active browser configuration and launching now use Glide.
 
 Run `glues` in a terminal to open the configured Git notebook. Use
 `glues-menu` to choose another storage backend.
