@@ -286,7 +286,6 @@ static const Key keys[] = {
 	{ MODKEY,			XK_F11,        spawn,                  {.v = (const char*[]){ "camview", NULL } } },
 	{ MODKEY|ShiftMask, XK_F11,        spawn,                  SHCMD("nightlight toggle && pkill -RTMIN+24 dwmblocks") },
 	{ MODKEY,			XK_F12,        spawn,                  SHCMD("remaps") },
-	{ MODKEY,			XK_space,      zoom,                   {0} },
 	{ MODKEY|ShiftMask,		XK_space,      togglefloating,         {0} },
 
 	{ 0,				XK_Print,      spawn,                  SHCMD("maim pic-full-$(date '+%y%m%d-%H%M-%S').png") },

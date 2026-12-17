@@ -157,35 +157,6 @@ glide.keymaps.set("normal", "N", async () => {
   await glide.findbar.previous_match();
 }, { description: "Find the previous page match" });
 
-// Popup-only extensions have no optionsUrl, so route their picker entry to
-// the popup page shipped inside that extension.
-const extensionPopupPaths: Record<string, string> = {
-  "{26b4f076-089c-4c69-8497-44b7e5c9faef}": "popup.html", // SocialFocus
-  "{9ff7f7f9-a625-4cbe-ee6b-8f5c13c1cd7f}": "src/popup.html", // No Login
-  "addon@darkreader.org": "ui/popup/index.html", // Dark Reader
-  "damian@outlook.com": "runtime/popup/popup.html", // Hide n' Seek
-  "{88f0c183-636c-43b2-a5eb-f73c26bbc36e}": "popup.html", // Selectext
-  "87677a2c52b84ad3a151a4a72f5bd3c4@jetpack": "src/popup.html", // Grammarly
-};
-
-let extensionUUIDsPromise: Promise<Record<string, string>> | undefined;
-const getExtensionUUID = async (extensionId: string) => {
-  extensionUUIDsPromise ??= glide.fs.read(
-    `${glide.path.profile_dir}/prefs.js`,
-    "utf8",
-  ).then((prefs) => {
-    const match = prefs.match(
-      /user_pref\("extensions\.webextensions\.uuids",\s*("(?:\\.|[^"\\])*")\);/,
-    );
-    if (!match) throw new Error("Extension UUID preference not found");
-    return JSON.parse(JSON.parse(match[1]) as string) as Record<string, string>;
-  }).catch((error) => {
-    console.warn("Could not read extension UUIDs", error);
-    return {};
-  });
-  return (await extensionUUIDsPromise)[extensionId];
-};
-
 const toggleExtensionPicker = async () => {
   if (glide.commandline.is_active()) {
     await glide.commandline.close();
@@ -198,7 +169,6 @@ const toggleExtensionPicker = async () => {
       name: string;
       enabled: boolean;
       optionsUrl?: string;
-      popupPath?: string;
     }>;
     try {
       extensions = (await browser.management.getAll())
@@ -208,7 +178,6 @@ const toggleExtensionPicker = async () => {
           name: addon.name,
           enabled: addon.enabled,
           optionsUrl: addon.optionsUrl,
-          popupPath: extensionPopupPaths[addon.id],
         }));
     } catch (error) {
       console.warn("Management API unavailable; listing extension details", error);
@@ -218,7 +187,6 @@ const toggleExtensionPicker = async () => {
           id: addon.id,
           name: addon.name,
           enabled: addon.active,
-          popupPath: extensionPopupPaths[addon.id],
         }));
     }
     extensions.sort((left, right) => left.name.localeCompare(right.name));
@@ -235,21 +203,13 @@ const toggleExtensionPicker = async () => {
         description: addon.enabled
           ? addon.optionsUrl
             ? "Open settings"
-            : addon.popupPath ? "Open extension popup" : "Open extension details"
-          : "Disabled · open extension details",
+            : "Open Add-ons Manager"
+          : "Disabled · open Add-ons Manager",
         execute: async () => {
-          let url = addon.optionsUrl;
-          if (!url && addon.enabled && addon.popupPath) {
-            const uuid = await getExtensionUUID(addon.id);
-            if (uuid) {
-              url = `moz-extension://${uuid}/${addon.popupPath.replace(/^\/+/, "")}`;
-            }
-          }
           await browser.tabs.create({
             active: true,
-            // Firefox's Add-ons Manager route expects the extension ID as-is;
-            // encoding the @ in Jetpack IDs can leave Glide on an unresolved URL.
-            url: url || `addons://detail/${addon.id}`,
+            // addons://detail/... is an internal view link, not a navigable URL.
+            url: addon.optionsUrl || "about:addons",
           });
         },
       })),
@@ -260,15 +220,11 @@ const toggleExtensionPicker = async () => {
   }
 };
 
-// Keep Firefox's Extensions toolbar button hidden. Extensions remain available
-// through the Alt+e picker and Firefox's Add-ons Manager.
-type GlideWindowWithExtensionsButtonObserver = Window & {
-  __larbsExtensionsButtonObserver?: MutationObserver;
-};
-const extensionsButtonWindow = window as GlideWindowWithExtensionsButtonObserver;
-extensionsButtonWindow.__larbsExtensionsButtonObserver?.disconnect();
-delete extensionsButtonWindow.__larbsExtensionsButtonObserver;
-document.getElementById("unified-extensions-button")?.setAttribute("hidden", "true");
+// Keep the unified Extensions button available for native action popups.
+// It sits beside the mode indicator; Alt+e remains the settings/details picker.
+const unifiedExtensionsButton = document.getElementById("unified-extensions-button");
+unifiedExtensionsButton?.removeAttribute("hidden");
+unifiedExtensionsButton?.setAttribute("tooltiptext", "Extensions");
 
 const openNewTabAddress = async () => {
   await browser.tabs.create({ active: true, url: "about:newtab" });

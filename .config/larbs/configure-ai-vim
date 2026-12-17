@@ -131,6 +131,7 @@ else:
 	document = {}
 	mode = 0o600
 document["editorMode"] = "vim"
+document.setdefault("env", {})["DISABLE_UPDATES"] = "1"
 atomic_write(claude_path, json.dumps(document, indent=2, ensure_ascii=False) + "\n", mode)
 
 print("Configured Vim input for Codex, Grok Build, Claude Code, and Cursor-compatible agent CLIs.")

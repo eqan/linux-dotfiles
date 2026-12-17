@@ -18,7 +18,7 @@
 }
 
 /* Keep the browser toolbar focused on navigation and the address/search bar. */
-#nav-bar-customization-target > toolbarbutton:not(#sidebar-button):not(#back-button):not(#forward-button):not(#reload-button):not(#stop-button):not(#PanelUI-menu-button):not(#glide-toolbar-mode-button),
+#nav-bar-customization-target > toolbarbutton:not(#sidebar-button):not(#back-button):not(#forward-button):not(#reload-button):not(#stop-button):not(#PanelUI-menu-button):not(#unified-extensions-button):not(#glide-toolbar-mode-button),
 #nav-bar-customization-target > toolbaritem:not(#stop-reload-button):not(#urlbar-container),
 #star-button-box,
 #star-button,
@@ -58,6 +58,41 @@
   border-radius: 5px !important;
 }
 
+/* Keep one unified Extensions button beside the mode label for site exceptions. */
+#unified-extensions-button {
+  display: -moz-box !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  box-sizing: border-box !important;
+  position: absolute !important;
+  inset-inline-end: 80px !important;
+  inset-block-start: 50% !important;
+  transform: translateY(-50%) !important;
+  z-index: 2 !important;
+  flex: none !important;
+  width: 28px !important;
+  min-width: 28px !important;
+  max-width: 28px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+#unified-extensions-button .toolbarbutton-icon {
+  display: -moz-box !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  width: 16px !important;
+  height: 16px !important;
+  list-style-image: none !important;
+  background-color: var(--toolbar-color, var(--glide-fg, currentColor)) !important;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3H5a2 2 0 0 0-2 2v4h2a2 2 0 1 1 0 4H3v4a2 2 0 0 0 2 2h4v-2a2 2 0 1 1 4 0v2h4a2 2 0 0 0 2-2v-4h-2a2 2 0 1 1 0-4h2V5a2 2 0 0 0-2-2h-4v2a2 2 0 1 1-4 0V3z'/%3E%3C/svg%3E") !important;
+  mask-position: center !important;
+  mask-repeat: no-repeat !important;
+  mask-size: contain !important;
+}
+
 #glide-toolbar-mode-button::after {
   content: none !important;
   display: none !important;
@@ -81,7 +116,7 @@
   width: 0 !important;
   min-width: 160px !important;
   max-width: none !important;
-  margin-inline-end: 80px !important;
+  margin-inline-end: 112px !important;
 }
 
 #urlbar {
