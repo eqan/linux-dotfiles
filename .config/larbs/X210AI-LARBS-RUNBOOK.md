@@ -5,9 +5,10 @@ This runbook describes the machine-specific setup for
 scripts, and suckless source trees. It does not fetch or execute Luke Smith's
 LARBS installer; LARBS is the configuration lineage only.
 
-The bootstrap targets Arch Linux, the X210Ai, desktop account `e`, an ext4
-root filesystem, and an EFI System Partition mounted at `/boot/efi`. It
-detects PID 1 and configures systemd or OpenRC services accordingly.
+The fresh-install bootstrap supports Arch Linux with systemd or Artix Linux
+with OpenRC on the X210Ai, desktop account `e`, an ext4 root filesystem, and an
+EFI System Partition mounted at `/boot/efi`. It does not convert an existing
+installation; migration tools below remain separate utilities.
 
 ## Fresh installation
 
@@ -21,7 +22,8 @@ cd linux-dotfiles
 
 It installs the full desktop package set and selected AUR applications, copies
 the repository's configuration and helpers, and builds dwm, dmenu, st,
-dwmblocks, and the native C clipboard. It also installs Zen, document preview
+dwmblocks, and the native C clipboard. It also installs Glide from its
+checksum-pinned upstream release as the default browser, document preview
 support, and the local Glues binary. AnyDesk and MPD remain installed for
 on-demand use and are disabled at startup.
 
@@ -88,38 +90,49 @@ default entry, and validates the new file before installing it. It uses a
 3-second menu timeout under OpenRC and 10 seconds under systemd. Run the
 preflight after it to confirm the timeout settings.
 
-### OpenRC and systemd
+## Optional legacy migration utility: Arch/OpenRC to Artix/OpenRC
 
-The bootstrap selects service setup from PID 1. The current host reports
-`ID=arch` in `/etc/os-release` and runs `openrc-init`; it is Arch Linux using
-OpenRC, not an Artix installation. Fastfetch displays an Artix logo as a visual
-OpenRC cue while keeping the actual distro label accurate.
+This conversion is for an existing Arch/OpenRC installation only. The fresh
+installer never runs it. To use the utility manually, connect AC power, switch
+to a local text console with `Ctrl+Alt+F3`, and run:
 
-Under OpenRC, bootstrap configures the console-only Xorg wrapper, D-Bus,
-NetworkManager, Bluetooth, Cronie, Ly on tty1, and the X-session audio and power
-watchers. tty2 remains the recovery console. PipeWire and WirePlumber start
-with the graphical session and stop when dwm exits. Brightness and Intel EPP
-use the validated root helper; `power-profiles-daemon` is not installed because
-its D-Bus service delegates startup to systemd. The same bootstrap uses logind,
-systemd services, and power-profiles-daemon when systemd is PID 1.
+```sh
+sudo /home/e/linux-dotfiles/.config/larbs/migrate-arch-to-artix
+```
 
-Do not remove Arch's systemd packages. OpenRC uses Arch's `systemd-udevd`, and
-official packages may link to systemd libraries or depend on its activation
-interfaces. To make OpenRC the default boot path and hide service output behind
-Ly, run `sudo ~/.config/larbs/configure-openrc-default-boot`. It enables OpenRC
-boot logging, parallel startup, and a 3-second GRUB menu; creates regular and
-LTS OpenRC entries; and disables generated systemd Linux entries. It prints a
-rollback command and keeps the Windows menu entry when detected. Ly starts
-without waiting for getty. The unused network-mount service is skipped when
-`/etc/fstab` has no network shares. `/var/log/rc.log` contains boot service output.
-`configure-openrc-core`, `configure-openrc-xorg`, and
-`install-openrc-desktop-services` save backups and print rollback commands.
-Run the read-only `~/.config/larbs/preflight-x210ai` after setup to check the
-active init branch.
+The script snapshots the system, backs up package/configuration state, verifies
+the Artix signing key, downloads the replacement packages, and converts the
+installed base to Artix packages where available. It removes systemd packages,
+32-bit systemd libraries when present, systemd-only D-Bus unit packages, the
+Arch mirrorlist package, and the legacy Arch OpenRC service bundle. Artix owns
+`/etc/rc.conf`, `/etc/init.d`, and `/etc/runlevels`. Artix package variants
+provide the services for D-Bus, NetworkManager, BlueZ, Cronie, elogind, and Ly.
 
-Fastfetch shows the Artix logo and an `Artix-style OpenRC` system-profile label,
-plus OpenRC, kernel, CPU, GPU, memory, display, disk, and battery. The profile
-label is a display choice; the installed base distribution remains Arch Linux.
+The package configuration keeps Arch `[extra]` as a fallback for applications
+without an Artix package. Artix repositories take precedence for packages they
+share. Artix `[universe]` supplies `artix-archlinux-support`, which provides
+dependency compatibility for selected Arch/AUR applications; it does not run
+systemd. Reflector ranks the separate Arch compatibility mirrors near France.
+
+The migration keeps the normal and LTS kernels, Windows GRUB detection, and
+stable OpenRC entry IDs while changing the displayed titles to Artix. It also
+bridges OpenRC runtime paths to Artix's package paths and removes the
+unsupported systemd-boot splash option from mkinitcpio presets.
+
+If package conversion completed but a later setup step failed, use the saved
+backup with `--finish BACKUP_DIRECTORY`; this skips package transactions. Use
+`--resume BACKUP_DIRECTORY` only when the package stage itself failed. Do not
+reboot until the script finishes successfully. Then check `rc-status --all` and
+run the read-only
+`~/.config/larbs/preflight-x210ai` before rebooting.
+
+The fresh bootstrap selects only Arch/systemd or Artix/OpenRC. Under
+Artix/OpenRC, Ly owns tty1 and tty2 remains the recovery console. PipeWire and
+WirePlumber start with the graphical session and stop when dwm exits.
+Brightness and Intel EPP use the native helper. Fastfetch reports Artix and the
+`Artix Linux - OpenRC` profile, along with the detected Intel AI Boost NPU when
+`/sys/class/accel/accel0` is present. OpenRC startup messages remain visible,
+with `rc_logger` retaining a copy in `/var/log/rc.log`.
 
 Bootstrap installs Reflector and ranks recently synced HTTPS Arch mirrors from
 France and nearby countries before it builds AUR packages. This speeds pacman
@@ -150,9 +163,13 @@ the viewer process ancestry, hides the originating terminal, and restores it
 when the viewer closes. Zathura opened elsewhere remains a separate window.
 
 The termfilechooser portal handles browser upload and download dialogs by
-opening LF in a floating st window. Directory-open requests use the
-`file.desktop` handler. Zen is the configured default browser; its package
-updates are managed by yay, and existing browser profile data is preserved.
+opening LF in a floating st window. On OpenRC, bootstrap builds this small
+backend against `libelogind` and activates it from the user's D-Bus service
+directory, avoiding the AUR binary's `libsystemd.so.0` dependency. On systemd,
+the AUR backend is installed. Directory-open requests use the `file.desktop`
+handler. Glide is the configured default browser and is installed under
+`~/.local/opt/glide-browser/`. Bootstrap removes the Zen package and its stale
+launchers while preserving existing Zen profile data in `~/.config/zen/`.
 ## System updates and recovery
 
 Use `arch-update` from the regular account for routine updates. It pauses for
@@ -188,12 +205,13 @@ session to the desktop account.
 ## Known application policy
 
 Keep the X session uncomposited on this machine. The Intel rendering failure
-was aggravated by the compositor. Zen is the configured browser; its Arch
-package includes a managed privacy policy and browser updates are handled by
-the package manager.
+was aggravated by the compositor. Glide is the active browser and uses a
+checksum-pinned upstream tarball to avoid the AUR package's systemd dependency
+on Artix/OpenRC.
 
 The final configuration is intended to be committed from the home directory,
-including `.config/larbs`, `.config/x11`, `.config/zen`, `.config/systemd/user`,
+including `.config/larbs`, `.config/x11`, `.config/glide`, the retained Zen
+profile source in `.config/zen`, `.config/systemd/user`,
 the OpenRC service templates, `.local/src/dwm`, `.local/src/dmenu`, `.local/src/st`,
 and `.local/src/dwmblocks`.
 

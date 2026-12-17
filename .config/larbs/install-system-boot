@@ -13,8 +13,6 @@ set -eu
 user_name="${SUDO_USER:-e}"
 user_home="$(getent passwd "$user_name" | cut -d: -f6)"
 backup_dir="/var/backups/larbs-x210ai/$(date +%Y%m%d-%H%M%S)"
-getty_dir="/etc/systemd/system/getty@tty1.service.d"
-getty_file="$getty_dir/override.conf"
 grub_defaults="/etc/default/grub"
 vconsole_file="/etc/vconsole.conf"
 
@@ -30,10 +28,6 @@ mountpoint -q /boot/efi || {
 
 SUDO_USER="$user_name" "$user_home/.config/larbs/install-ly-upstream"
 
-if [ -f "$getty_file" ]; then
-	install -d -m 0755 "$backup_dir/getty"
-	mv "$getty_file" "$backup_dir/getty/override.conf"
-fi
 install -Dm644 "$user_home/.config/larbs/dwm.desktop" /usr/share/xsessions/dwm.desktop
 wallpaper="$user_home/.local/share/thiemeyer_road_to_samarkand.jpg"
 if [ -f "$wallpaper" ]; then
@@ -67,7 +61,15 @@ pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
 if [ "$pid1" = openrc-init ]; then
 	rc-update add ly default
 	rc-update del agetty.tty1 default 2>/dev/null || true
+	bootloader_id=Arch
+	if [ -f /etc/artix-release ]; then bootloader_id=Artix; fi
 else
+	getty_dir="/etc/systemd/system/getty@tty1.service.d"
+	getty_file="$getty_dir/override.conf"
+	if [ -f "$getty_file" ]; then
+		install -d -m 0755 "$backup_dir/getty"
+		mv "$getty_file" "$backup_dir/getty/override.conf"
+	fi
 	chmod +x /etc/grub.d/10_linux
 	python3 - "$grub_defaults" <<'PY'
 import os
@@ -110,8 +112,9 @@ PY
 	systemctl daemon-reload
 	systemctl disable getty@tty1.service lightdm.service 2>/dev/null || true
 	systemctl enable ly@tty1.service
+	bootloader_id=Arch
 fi
-grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=Arch --recheck
+grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id="$bootloader_id" --recheck
 if [ "$pid1" = openrc-init ]; then
 	"$user_home/.config/larbs/configure-openrc-default-boot"
 else

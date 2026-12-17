@@ -15,12 +15,22 @@ pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
 }
 
 init_dir=
-for candidate in /etc/openrc/init.d /etc/init.d; do
+if [ -f /etc/artix-release ]; then
+	candidates='/etc/init.d'
+else
+	candidates='/etc/openrc/init.d /etc/init.d'
+fi
+for candidate in $candidates; do
 	if [ -d "$candidate" ]; then init_dir=$candidate; break; fi
 done
 [ -n "$init_dir" ] || { echo 'OpenRC init directory is missing.' >&2; exit 1; }
 runlevel_dir=
-for candidate in /etc/openrc/runlevels/default /etc/runlevels/default; do
+if [ -f /etc/artix-release ]; then
+	candidates='/etc/runlevels/default'
+else
+	candidates='/etc/openrc/runlevels/default /etc/runlevels/default'
+fi
+for candidate in $candidates; do
 	if [ -d "$candidate" ]; then runlevel_dir=$candidate; break; fi
 done
 [ -n "$runlevel_dir" ] || { echo 'OpenRC default runlevel directory is missing.' >&2; exit 1; }
@@ -67,7 +77,17 @@ if rc-service anydesk status >/dev/null 2>&1; then was_running=yes; else was_run
 printf '%s %s %s\n' "$was_present" "$was_enabled" "$was_running" >"$backup_dir/state"
 chmod 0644 "$backup_dir/state"
 
-install -m 0755 "$source_file" "$init_dir/anydesk"
+if [ -f /etc/artix-release ]; then
+	service_tmp=$(mktemp "$init_dir/.anydesk.XXXXXX")
+	trap 'rm -f "$service_tmp"' EXIT HUP INT TERM
+	sed 's/^[[:space:]]*need networkmanager[[:space:]]*$/\tneed NetworkManager/' \
+		"$source_file" > "$service_tmp"
+	install -o root -g root -m 0755 "$service_tmp" "$init_dir/anydesk"
+	rm -f "$service_tmp"
+	trap - EXIT HUP INT TERM
+else
+	install -m 0755 "$source_file" "$init_dir/anydesk"
+fi
 rc-update del anydesk default 2>/dev/null || true
 if rc-service anydesk status >/dev/null 2>&1; then rc-service anydesk stop; fi
 

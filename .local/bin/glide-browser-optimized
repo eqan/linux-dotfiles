@@ -1,14 +1,10 @@
 #!/bin/sh
-# Route Zen's native file dialogs through the desktop D-Bus session and XDG portal.
-if [ -x "$HOME/.config/larbs/install-zen-mods" ]; then
-	"$HOME/.config/larbs/install-zen-mods" --ensure
-fi
+# Launch Glide with the desktop's X11, D-Bus, portal, and VA-API settings.
 if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]; then
 	export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
 fi
 export GTK_USE_PORTAL=1
-# Keep Intel hardware acceleration available.
 unset LIBGL_ALWAYS_SOFTWARE MOZ_X11_EGL
 export MOZ_ENABLE_WAYLAND=0
 export LIBVA_DRIVER_NAME=iHD
-exec /usr/bin/zen-browser "$@"
+exec "$HOME/.local/opt/glide-browser/0.1.67a/glide" "$@"

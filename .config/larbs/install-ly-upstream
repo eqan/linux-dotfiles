@@ -64,7 +64,12 @@ if [ "$init_name" = openrc-init ]; then
 	openrc_run=$(command -v openrc-run 2>/dev/null || true)
 	agetty_bin=$(command -v agetty 2>/dev/null || true)
 	init_dir=
-	for candidate in /etc/openrc/init.d /etc/init.d; do
+	if [ -f /etc/artix-release ]; then
+		candidates='/etc/init.d'
+	else
+		candidates='/etc/openrc/init.d /etc/init.d'
+	fi
+	for candidate in $candidates; do
 		if [ -d "$candidate" ]; then
 			init_dir=$candidate
 			break

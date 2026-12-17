@@ -6,6 +6,7 @@ local selected_terminal
 local panel_win
 local panel_wins = {}
 local lf_state
+local file_picker_state
 local html_preview
 local tex_preview_builds = {}
 local markdown_preview_builds = {}
@@ -31,6 +32,18 @@ local function current_root()
 		end
 	end
 	return project_root(buf)
+end
+
+local function current_file_directory()
+	local buf = api.nvim_get_current_buf()
+	if vim.bo[buf].buftype == "terminal" then
+		return current_root()
+	end
+	local name = api.nvim_buf_get_name(buf)
+	if name ~= "" and vim.fn.isdirectory(name) == 0 then
+		return vim.fn.fnamemodify(name, ":p:h")
+	end
+	return current_root()
 end
 
 local function job_running(job)
@@ -87,6 +100,8 @@ local function start_terminal_in_window(win, root, command)
 	api.nvim_set_current_win(win)
 	vim.bo[buf].bufhidden = "hide"
 	vim.bo[buf].swapfile = false
+	vim.keymap.set("n", "<M-k>", "<C-y>", { buffer = buf, desc = "Scroll terminal up one line" })
+	vim.keymap.set("n", "<M-j>", "<C-e>", { buffer = buf, desc = "Scroll terminal down one line" })
 
 	local entry = {
 		buf = buf,
@@ -382,6 +397,92 @@ local function cycle_terminal_session(direction)
 	show_terminal(active[next_index])
 end
 
+local function terminal_buffer_text(buf)
+	local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+	return table.concat(lines, "\n")
+end
+
+local function copy_terminal_buffer()
+	local buf = api.nvim_get_current_buf()
+	if vim.bo[buf].buftype ~= "terminal" then
+		vim.notify("The current buffer is not a terminal", vim.log.levels.WARN)
+		return
+	end
+
+	vim.fn.setreg("+", terminal_buffer_text(buf))
+	vim.notify("Terminal buffer copied to the clipboard", vim.log.levels.INFO)
+end
+
+local function copy_terminal_output()
+	local buf = api.nvim_get_current_buf()
+	if vim.bo[buf].buftype ~= "terminal" then
+		vim.notify("The current buffer is not a terminal", vim.log.levels.WARN)
+		return
+	end
+
+	local text = terminal_buffer_text(buf)
+	if vim.fn.executable("st-copyout") ~= 1 then
+		vim.fn.setreg("+", text)
+		vim.notify("st-copyout is unavailable; terminal buffer copied instead", vim.log.levels.WARN)
+		return
+	end
+
+	local job = vim.fn.jobstart({ "st-copyout" }, {
+		stdin = "pipe",
+		on_exit = function(_, code)
+			if code ~= 0 then
+				vim.schedule(function()
+					vim.notify("Could not open the terminal-output picker", vim.log.levels.ERROR)
+				end)
+			end
+		end,
+	})
+	if job <= 0 then
+		vim.notify("Could not start the terminal-output picker", vim.log.levels.ERROR)
+		return
+	end
+	vim.fn.chansend(job, text .. "\n")
+	vim.fn.chanclose(job, "stdin")
+end
+
+local function terminal_runs_claude(buf)
+	local entry = terminal_for_buffer(buf)
+	if not entry then
+		return false
+	end
+
+	local processes = {}
+	for _, line in ipairs(vim.fn.systemlist({ "ps", "-eo", "pid=,ppid=,args=" })) do
+		local pid, ppid, args = line:match("^%s*(%d+)%s+(%d+)%s+(.+)$")
+		if pid and ppid then
+			processes[tonumber(pid)] = { parent = tonumber(ppid), args = args:lower() }
+		end
+	end
+
+	local pid = vim.fn.jobpid(entry.job)
+	while pid and pid > 0 do
+		local process = processes[pid]
+		if not process then
+			return false
+		end
+		if process.args:find("claude", 1, true) then
+			return true
+		end
+		pid = process.parent
+	end
+	return false
+end
+
+local function copy_claude_output()
+	local buf = api.nvim_get_current_buf()
+	local entry = terminal_for_buffer(buf)
+	if entry and terminal_runs_claude(buf) then
+		vim.fn.chansend(entry.job, "/copy\n")
+		return
+	end
+	vim.notify("Ctrl+o is reserved for Claude Code; use Alt+o for terminal output", vim.log.levels.INFO)
+end
+
 local function close_lf_sidebar()
 	local state = lf_state
 	if not state then
@@ -397,6 +498,90 @@ local function close_lf_sidebar()
 	vim.fn.delete(state.selection)
 end
 
+local function resize_lf_sidebar(delta)
+	if not lf_state or not valid_window(lf_state.win) then
+		vim.notify("The LF sidebar is not open", vim.log.levels.INFO)
+		return
+	end
+
+	local width = api.nvim_win_get_width(lf_state.win)
+	local minimum = 20
+	local maximum = math.max(minimum, vim.o.columns - 20)
+	local target = math.max(minimum, math.min(maximum, width + delta))
+	api.nvim_win_set_width(lf_state.win, target)
+end
+
+local function find_file()
+	if vim.fn.executable("fzf") ~= 1 then
+		vim.notify("fzf is not on PATH", vim.log.levels.ERROR)
+		return
+	end
+	if file_picker_state then
+		local state = file_picker_state
+		file_picker_state = nil
+		if state.job and job_running(state.job) then
+			vim.fn.jobstop(state.job)
+		end
+		if valid_window(state.win) then
+			api.nvim_win_close(state.win, true)
+		end
+		vim.fn.delete(state.selection)
+		return
+	end
+
+	local origin = api.nvim_get_current_win()
+	local root = vim.fn.getcwd()
+	local selection = vim.fn.tempname()
+	vim.cmd("botright 12new")
+	local picker_win = api.nvim_get_current_win()
+	local picker_buf = api.nvim_get_current_buf()
+	vim.bo[picker_buf].bufhidden = "wipe"
+	vim.bo[picker_buf].swapfile = false
+	vim.wo[picker_win].number = false
+	vim.wo[picker_win].relativenumber = false
+	vim.wo[picker_win].signcolumn = "no"
+	vim.keymap.set("t", "<C-j>", "<Down>", { buffer = picker_buf, nowait = true, silent = true })
+	vim.keymap.set("t", "<C-k>", "<Up>", { buffer = picker_buf, nowait = true, silent = true })
+
+	local job = vim.fn.termopen({ "sh", "-c", [[
+		find -L "$1" -type f -not -path '*/.git/*' -print 2>/dev/null |
+			fzf --height=100% --layout=reverse --border >"$2"
+	]], "larbs-file-picker", root, selection }, {
+		cwd = root,
+		on_exit = function()
+			vim.schedule(function()
+				if not file_picker_state or file_picker_state.selection ~= selection then
+					return
+				end
+				file_picker_state = nil
+				local selected = vim.fn.readfile(selection)
+				vim.fn.delete(selection)
+				if valid_window(picker_win) then
+					api.nvim_win_close(picker_win, true)
+				end
+				if #selected == 0 or not valid_window(origin) then
+					return
+				end
+				api.nvim_set_current_win(origin)
+				vim.cmd("edit " .. vim.fn.fnameescape(selected[1]))
+			end)
+		end,
+	})
+	if job <= 0 then
+		vim.fn.delete(selection)
+		if valid_window(picker_win) then
+			api.nvim_win_close(picker_win, true)
+		end
+		vim.notify("Could not start fzf", vim.log.levels.ERROR)
+		return
+	end
+	file_picker_state = {
+		job = job,
+		selection = selection,
+		win = picker_win,
+	}
+end
+
 local function toggle_lf_sidebar()
 	if vim.fn.executable("lf") ~= 1 then
 		vim.notify("lf is not on PATH", vim.log.levels.ERROR)
@@ -408,7 +593,7 @@ local function toggle_lf_sidebar()
 	end
 
 	local origin = api.nvim_get_current_win()
-	local root = current_root()
+	local root = current_file_directory()
 	local selection = vim.fn.tempname()
 	vim.cmd("topleft 34vnew")
 	local lf_win = api.nvim_get_current_win()
@@ -419,7 +604,7 @@ local function toggle_lf_sidebar()
 	vim.wo[lf_win].relativenumber = false
 	vim.wo[lf_win].signcolumn = "no"
 
-	local job = vim.fn.termopen({ "lf", "-selection-path", selection, root }, {
+	local job = vim.fn.termopen({ "lf", "-command", "set preview false", "-selection-path", selection, root }, {
 		cwd = root,
 		on_exit = function()
 			vim.schedule(function()
@@ -536,7 +721,7 @@ end
 
 local function open_html_preview(url)
 	arrange_preview_side_by_side()
-	local browser = vim.fn.exepath("zen-browser-optimized")
+	local browser = vim.fn.exepath("glide-browser-optimized")
 	local command = browser ~= "" and { browser, "--new-window", url } or { "xdg-open", url }
 	local job = vim.fn.jobstart(command, {
 		detach = true,
@@ -746,7 +931,7 @@ end
 
 local function toggle_html_preview()
 		if vim.fn.executable("python3") ~= 1
-			or (vim.fn.executable("zen-browser-optimized") ~= 1 and vim.fn.executable("xdg-open") ~= 1) then
+			or (vim.fn.executable("glide-browser-optimized") ~= 1 and vim.fn.executable("xdg-open") ~= 1) then
 		vim.notify("HTML preview needs python3 and xdg-open", vim.log.levels.ERROR)
 		return
 	end
@@ -955,10 +1140,31 @@ function M.setup()
 	vim.keymap.set("n", "<M-g>", toggle_magit, { desc = "Toggle Git review" })
 	vim.keymap.set("n", "<M-b>", toggle_lf_sidebar, { desc = "Toggle LF file sidebar" })
 	vim.keymap.set("n", "<M-p>", preview_current_file, { desc = "Preview current document" })
+	vim.keymap.set("n", "<C-p>", find_file, { desc = "Find and open a file" })
+	vim.keymap.set("x", "<C-S-c>", '"+y', { desc = "Copy selected terminal text" })
 	vim.keymap.set("t", "<M-`>", toggle_terminal, { desc = "Toggle terminal panel" })
 	vim.keymap.set("t", "<M-T>", open_terminal_session, { desc = "Open single-pane terminal session" })
 	vim.keymap.set("t", "<M-S>", split_terminal_panel, { desc = "Split terminal panel" })
 	vim.keymap.set("t", "<M-b>", close_lf_sidebar, { desc = "Close LF file sidebar" })
+	vim.keymap.set("t", "<M-h>", function() resize_lf_sidebar(-4) end, { desc = "Shrink LF sidebar" })
+	vim.keymap.set("t", "<M-l>", function() resize_lf_sidebar(4) end, { desc = "Expand LF sidebar" })
+	vim.keymap.set("t", "<M-k>", "<C-\\><C-n><C-y>", { desc = "Scroll terminal up one line" })
+	vim.keymap.set("t", "<M-j>", "<C-\\><C-n><C-e>", { desc = "Scroll terminal down one line" })
+	vim.keymap.set("t", "<M-y>", function()
+		vim.cmd("stopinsert")
+		copy_terminal_buffer()
+	end, { desc = "Copy terminal buffer" })
+	vim.keymap.set("t", "<C-S-c>", function()
+		vim.cmd("stopinsert")
+		copy_terminal_buffer()
+	end, { desc = "Copy terminal buffer" })
+	vim.keymap.set("t", "<M-o>", function()
+		vim.cmd("stopinsert")
+		copy_terminal_output()
+	end, { desc = "Pick terminal command output to copy" })
+	vim.keymap.set("t", "<C-o>", function()
+		copy_claude_output()
+	end, { desc = "Copy Claude's latest response" })
 	for _, direction in ipairs({ "h", "l" }) do
 		vim.keymap.set("t", "<C-" .. direction .. ">", "<C-\\><C-n><C-w>" .. direction, {
 			desc = direction == "h" and "Move to left Neovim split" or "Move to right Neovim split",

@@ -1,0 +1,105 @@
+#!/bin/sh
+# Install the official Glide Linux build without pulling systemd into Artix.
+set -eu
+
+version=0.1.67a
+arch=$(uname -m)
+case "$arch" in
+	x86_64)
+		archive_name=glide.linux-x86_64.tar.xz
+		sha256=1bf55738176c35660e6e26baa264437ee7e46b3f7393fca04e4bf630bb203d90
+		;;
+	aarch64)
+		archive_name=glide.linux-aarch64.tar.xz
+		sha256=05b9818094ab99ba12e6c0ad783908d0a106b6f62c78737bfad18492d8880733
+		;;
+	*) echo "Unsupported Glide architecture: $arch" >&2; exit 1 ;;
+esac
+
+target="$HOME/.local/opt/glide-browser/$version"
+marker="$target/.larbs-release-sha256"
+if [ -x "$target/glide" ] && [ -r "$marker" ] && [ "$(cat "$marker")" = "$sha256" ]; then
+    :
+else
+    if [ -e "$target" ]; then
+        echo "Refusing to replace unverified Glide directory: $target" >&2
+        exit 1
+    fi
+
+    workdir=$(mktemp -d "/tmp/glide-browser.XXXXXX")
+    cleanup()
+    {
+        python3 - "$workdir" <<'PY'
+from pathlib import Path
+import shutil
+import sys
+
+path = Path(sys.argv[1]).resolve()
+if path.parent != Path('/tmp') or not path.name.startswith('glide-browser.'):
+    raise SystemExit(f'refusing to remove unexpected temporary path: {path}')
+shutil.rmtree(path)
+PY
+    }
+    trap cleanup EXIT
+    trap 'exit 1' HUP INT TERM
+
+    url="https://github.com/glide-browser/glide/releases/download/$version/$archive_name"
+    curl --fail --location --retry 2 --output "$workdir/$archive_name" "$url"
+    printf '%s  %s\n' "$sha256" "$workdir/$archive_name" | sha256sum --check --status
+    tar -xf "$workdir/$archive_name" -C "$workdir"
+    [ -x "$workdir/glide/glide" ] || { echo 'Glide archive has no executable.' >&2; exit 1; }
+
+    install -d "${target%/*}"
+    mv "$workdir/glide" "$target"
+    printf '%s\n' "$sha256" > "$marker"
+    chmod 644 "$marker"
+fi
+
+for size in 16 32 48 64 128; do
+	install -Dm644 "$target/browser/chrome/icons/default/default${size}.png" \
+		"$HOME/.local/share/icons/hicolor/${size}x${size}/apps/glide-browser.png"
+done
+
+desktop_file="$HOME/.local/share/applications/glide-browser.desktop"
+[ -r "$desktop_file" ] || {
+	echo "Missing Glide desktop entry: $desktop_file" >&2
+	exit 1
+}
+xdg-settings set default-web-browser glide-browser.desktop
+for mime_type in \
+	x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml \
+	application/x-extension-htm application/x-extension-html \
+	application/x-extension-shtml application/x-extension-xhtml application/x-extension-xht; do
+	xdg-mime default glide-browser.desktop "$mime_type"
+done
+
+# Drop stale Zen launchers and associations, while leaving its profile data intact.
+rm -f "$HOME/.local/share/applications/zen.desktop" \
+	"$HOME"/.local/share/applications/userapp-Zen-*.desktop
+python3 - "$HOME/.config/mimeapps.list" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+if path.exists():
+    lines = path.read_text().splitlines(keepends=True)
+    cleaned = []
+    for line in lines:
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, value = line.split("=", 1)
+            kept = [
+                entry for entry in value.rstrip("\r\n").split(";")
+                if entry and entry != "zen.desktop" and not entry.startswith("userapp-Zen-")
+            ]
+            if len(kept) != len([entry for entry in value.rstrip("\r\n").split(";") if entry]):
+                if not kept:
+                    continue
+                line = key + "=" + ";".join(kept) + ";\n"
+        cleaned.append(line)
+    path.write_text("".join(cleaned))
+PY
+
+update-desktop-database "$HOME/.local/share/applications" >/dev/null 2>&1 || true
+
+"$HOME/.local/bin/glide-browser-optimized" --version
+echo "Installed Glide $version and set it as the default web browser."

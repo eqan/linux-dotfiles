@@ -7,17 +7,30 @@ set -eu
 	echo "Run as root: sudo ~/.config/larbs/configure-mirrors" >&2
 	exit 1
 }
+if grep -Fxq 'ID=artix' /etc/os-release 2>/dev/null; then
+	target=/etc/pacman.d/mirrorlist-arch
+	command -v reflector >/dev/null 2>&1 || {
+		echo 'reflector is missing; the Artix mirror list remains unchanged.' >&2
+		exit 1
+	}
+	install -d -m 0755 "$(dirname "$target")"
+else
+	target=/etc/pacman.d/mirrorlist
+fi
+
 command -v reflector >/dev/null 2>&1 || {
 	echo 'reflector is missing; install it with: sudo pacman -S reflector' >&2
 	exit 1
 }
 
-target=/etc/pacman.d/mirrorlist
-[ -r "$target" ] || { echo "Pacman mirror list is missing: $target" >&2; exit 1; }
 backup_dir=/var/backups/larbs-x210ai
 install -d -m 0755 "$backup_dir"
 backup_file=$backup_dir/mirrorlist-$(date +%Y%m%d-%H%M%S)
-cp -a "$target" "$backup_file"
+if [ -r "$target" ]; then
+	cp -a "$target" "$backup_file"
+else
+	backup_file=
+fi
 temporary=$(mktemp "${target}.XXXXXX")
 trap 'rm -f "$temporary"' EXIT HUP INT TERM
 
@@ -44,4 +57,4 @@ done
 install -o root -g root -m 0644 "$temporary" "$target"
 echo 'Pacman mirrors now prioritize recently synced, fast HTTPS mirrors near France, with global CDN fallbacks.'
 echo 'This also speeds yay dependency downloads; AUR Git clones still use the canonical aur.archlinux.org service.'
-echo "Previous list: $backup_file"
+[ -z "$backup_file" ] || echo "Previous list: $backup_file"

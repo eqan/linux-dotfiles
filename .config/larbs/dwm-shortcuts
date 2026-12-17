@@ -15,7 +15,7 @@ Mod+Insert	Text	Choose a saved text snippet to type
 Mod+Return / Mod+x / XF86DOS	Terminal	Open st terminal
 Mod+s / Mod+d / Mod+Ctrl+s	Apps	Search and launch applications
 Mod+Shift+d	Apps	Open password manager menu
-Mod+w / Mod+b / XF86WWW	Browser	Open Zen Browser
+Mod+w / Mod+b / XF86WWW	Browser	Open Glide Browser
 Mod+Ctrl+b	Bluetooth	Open Bluetooth device menu
 Mod+Ctrl+Shift+b	Bluetooth	Show Bluetooth and audio status
 Mod+e / XF86Mail	Email	Open NeoMutt

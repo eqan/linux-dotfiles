@@ -9,7 +9,7 @@ set -eu
 }
 
 font_file=/usr/share/kbd/consolefonts/ter-132n.psf.gz
-font_path=/usr/share/kbd/consolefonts/ter-132n.psf.gz
+font_name=ter-132n
 vconsole_file=/etc/vconsole.conf
 
 [ -r "$font_file" ] || { echo "Terminus console font not found: $font_file" >&2; exit 1; }
@@ -30,7 +30,7 @@ for glyph in U+2591 U+2592 U+2588; do
 	}
 done
 
-font_setting="FONT=$font_path"
+font_setting="FONT=$font_name"
 if ! grep -Fxq "$font_setting" "$vconsole_file" 2>/dev/null; then
 	backup_dir="/var/backups/larbs-x210ai/$(date +%Y%m%d-%H%M%S)"
 	install -d -m 0755 "$backup_dir"

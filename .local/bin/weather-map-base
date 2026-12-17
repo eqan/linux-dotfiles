@@ -53,7 +53,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/weather-map.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
 resolve_ipv4() {
-	timeout 3 getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
+	timeout 10 getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
 }
 
 tile_host=${tile_url#https://}
@@ -67,11 +67,13 @@ fetch_tile() {
 	tmp_tile=$2
 	map_tile=$3
 	if [ -n "$tile_ip" ]; then
-		curl --resolve "$tile_host:443:$tile_ip" -fsS --connect-timeout 5 \
-			--max-time 15 -A 'LARBS-weather-radar/1.0 (personal desktop)' \
+		curl --resolve "$tile_host:443:$tile_ip" -fsS --connect-timeout 10 \
+			--max-time 25 --retry 2 --retry-connrefused --retry-delay 1 \
+			-A 'LARBS-weather-radar/1.0 (personal desktop)' \
 			"$url" -o "$tmp_tile"
 	else
-		curl -fsS --connect-timeout 5 --max-time 15 \
+		curl -fsS --connect-timeout 10 --max-time 25 --retry 2 \
+			--retry-connrefused --retry-delay 1 \
 			-A 'LARBS-weather-radar/1.0 (personal desktop)' \
 			"$url" -o "$tmp_tile"
 	fi

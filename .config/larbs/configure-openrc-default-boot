@@ -13,6 +13,22 @@ usage() {
 	exit 1
 }
 
+if [ -f /etc/artix-release ]; then
+	rc_conf=/etc/rc.conf
+	ly_service=/etc/init.d/ly
+	default_runlevel=/etc/runlevels/default
+	distro_label="Artix Linux"
+else
+	rc_conf=/etc/openrc/rc.conf
+	ly_service=/etc/openrc/init.d/ly
+	if [ -d /etc/openrc/runlevels/default ]; then
+		default_runlevel=/etc/openrc/runlevels/default
+	else
+		default_runlevel=/etc/runlevels/default
+	fi
+	distro_label="Arch Linux"
+fi
+
 if [ "${1:-}" = --rollback ]; then
 	[ "$#" -eq 2 ] || { usage >&2; exit 2; }
 	backup_dir=$2
@@ -33,9 +49,9 @@ if [ "${1:-}" = --rollback ]; then
 	}
 
 	restore_one grub-defaults /etc/default/grub
-	restore_one openrc-rc-conf /etc/openrc/rc.conf
-	restore_one openrc-ly /etc/openrc/init.d/ly
-	restore_one netmount-runlevel /etc/runlevels/default/netmount
+	restore_one openrc-rc-conf "$rc_conf"
+	restore_one openrc-ly "$ly_service"
+	restore_one netmount-runlevel "$default_runlevel/netmount"
 	restore_one grub-10-linux /etc/grub.d/10_linux
 	restore_one grub-custom /boot/grub/custom.cfg
 	restore_one grub-generated /boot/grub/grub.cfg
@@ -69,14 +85,12 @@ esac
 
 grub_dir=/boot/grub
 grub_defaults=/etc/default/grub
-rc_conf=/etc/openrc/rc.conf
-ly_service=/etc/openrc/init.d/ly
 linux_generator=/etc/grub.d/10_linux
 custom_cfg=$grub_dir/custom.cfg
 grub_cfg=$grub_dir/grub.cfg
 
 [ -d "$grub_dir" ] && [ -f "$grub_defaults" ] && [ -f "$rc_conf" ] \
-	&& [ -x "$ly_service" ] && [ -f "$linux_generator" ] \
+	&& [ -x "$ly_service" ] && [ -d "$default_runlevel" ] && [ -f "$linux_generator" ] \
 	&& [ -f /etc/grub.d/41_custom ] || {
 	echo 'Required GRUB, OpenRC, or Ly files are missing. No boot files changed.' >&2
 	exit 1
@@ -117,7 +131,7 @@ save_one() {
 save_one grub-defaults "$grub_defaults"
 save_one openrc-rc-conf "$rc_conf"
 save_one openrc-ly "$ly_service"
-save_one netmount-runlevel /etc/runlevels/default/netmount
+save_one netmount-runlevel "$default_runlevel/netmount"
 save_one grub-10-linux "$linux_generator"
 save_one grub-custom "$custom_cfg"
 save_one grub-generated "$grub_cfg"
@@ -125,9 +139,9 @@ save_one grub-generated "$grub_cfg"
 restore_all() {
 	for pair in \
 		'grub-defaults /etc/default/grub' \
-		'openrc-rc-conf /etc/openrc/rc.conf' \
-		'openrc-ly /etc/openrc/init.d/ly' \
-		'netmount-runlevel /etc/runlevels/default/netmount' \
+		"openrc-rc-conf $rc_conf" \
+		"openrc-ly $ly_service" \
+		"netmount-runlevel $default_runlevel/netmount" \
 		'grub-10-linux /etc/grub.d/10_linux' \
 		'grub-custom /boot/grub/custom.cfg' \
 		'grub-generated /boot/grub/grub.cfg'; do
@@ -154,13 +168,13 @@ else
 	rc-update del netmount default 2>/dev/null || true
 fi
 
-if ! python3 - "$grub_defaults" "$rc_conf" "$ly_service" <<'PY'
+if ! python3 - "$grub_defaults" "$rc_conf" <<'PY'
 import os
 import re
 import sys
 import tempfile
 
-grub_path, rc_path, ly_path = sys.argv[1:]
+grub_path, rc_path = sys.argv[1:]
 
 def set_assignments(path, settings, quote=True):
     with open(path, encoding="utf-8") as stream:
@@ -209,28 +223,9 @@ set_assignments(grub_path, {
 set_assignments(rc_path, {
     "rc_logger": "YES",
     "rc_log_path": "/var/log/rc.log",
-    "rc_verbose": "NO",
     "rc_parallel": "YES",
 })
 
-with open(ly_path, encoding="utf-8") as stream:
-    service_lines = stream.readlines()
-service_lines = [line for line in service_lines if not re.match(r"^\s*after\s+agetty\s*$", line)]
-mode = os.stat(ly_path).st_mode & 0o777
-fd, temporary = tempfile.mkstemp(prefix=".larbs-ly-", dir=os.path.dirname(ly_path))
-try:
-    with os.fdopen(fd, "w", encoding="utf-8") as stream:
-        stream.writelines(service_lines)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.chmod(temporary, mode)
-    os.replace(temporary, ly_path)
-except BaseException:
-    try:
-        os.unlink(temporary)
-    except FileNotFoundError:
-        pass
-    raise
 PY
 then
 	restore_all
@@ -248,7 +243,7 @@ cleanup() { rm -f "$temporary"; }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-if ! ROOT_UUID="$root_uuid" OPENRC_INIT="$init_bin" MICROCODE_PRESENT="$([ -s /boot/intel-ucode.img ] && echo yes || echo no)" \
+if ! ROOT_UUID="$root_uuid" OPENRC_INIT="$init_bin" DISTRO_LABEL="$distro_label" MICROCODE_PRESENT="$([ -s /boot/intel-ucode.img ] && echo yes || echo no)" \
 	python3 - "$custom_cfg" "$temporary" <<'PY'
 import os
 import re
@@ -277,15 +272,16 @@ for old_begin, old_end in (
 uuid = os.environ["ROOT_UUID"]
 init = os.environ["OPENRC_INIT"]
 microcode = os.environ["MICROCODE_PRESENT"] == "yes"
+distro = os.environ["DISTRO_LABEL"]
 entries = [begin]
 for kernel, label, entry_id in (
-    ("linux", "Arch Linux (OpenRC)", "arch-openrc"),
-    ("linux-lts", "Arch Linux LTS (OpenRC)", "arch-openrc-lts"),
+    ("linux", f"{distro} (OpenRC)", "arch-openrc"),
+    ("linux-lts", f"{distro} LTS (OpenRC)", "arch-openrc-lts"),
 ):
     entries.extend([
         f"menuentry '{label}' --id {entry_id} {{",
         f"    search --no-floppy --fs-uuid --set=root {uuid}",
-        f"    linux /boot/vmlinuz-{kernel} root=UUID={uuid} rw loglevel=3 quiet init={init}",
+        f"    linux /boot/vmlinuz-{kernel} root=UUID={uuid} rw init={init}",
     ])
     initrd = ["/boot/intel-ucode.img"] if microcode else []
     initrd.append(f"/boot/initramfs-{kernel}.img")
@@ -327,7 +323,7 @@ if ! grub-script-check "$temporary" \
 	|| grep -q 'gnulinux-' "$temporary" \
 	|| ! grep -Fq -- '--id arch-openrc {' "$custom_cfg" \
 	|| ! grep -Fq -- '--id arch-openrc-lts {' "$custom_cfg" \
-	|| ! grep -Fq "init=$init_bin" "$custom_cfg"; then
+		|| ! grep -Fq "init=$init_bin" "$custom_cfg"; then
 	restore_all
 	echo "The generated OpenRC boot configuration failed validation; restored the previous boot setup. Backup: $backup_dir" >&2
 	exit 1
@@ -343,7 +339,7 @@ chown root:root "$temporary"
 mv -f "$temporary" "$grub_cfg"
 trap - EXIT HUP INT TERM
 
-echo 'OpenRC is now the default and only Linux boot path. The standard Linux GRUB generator is disabled; both installed kernels boot OpenRC.'
+echo "$distro_label with OpenRC is now the default and only Linux boot path. The standard Linux GRUB generator is disabled; both installed kernels boot OpenRC."
 echo 'The GRUB menu remains visible for 3 seconds. Windows entries are retained when detected.'
-echo 'OpenRC boot output is logged to /var/log/rc.log, and independent services start in parallel.'
+echo 'OpenRC service output remains visible; rc_logger retains a copy in /var/log/rc.log.'
 echo "Rollback: sudo ~/.config/larbs/configure-openrc-default-boot --rollback '$backup_dir'"

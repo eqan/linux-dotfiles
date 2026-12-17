@@ -1,0 +1,55 @@
+#!/bin/sh
+# Remove unused Arch/systemd migration leftovers while preserving their config.
+
+set -eu
+
+[ "$(id -u)" -eq 0 ] || {
+	echo "Run as root: sudo ~/.config/larbs/cleanup-artix-openrc-leftovers" >&2
+	exit 1
+}
+[ -f /etc/artix-release ] || {
+	echo 'This cleanup is only for Artix Linux.' >&2
+	exit 1
+}
+[ "$(ps -p 1 -o comm= | tr -d '[:space:]')" = openrc-init ] || {
+	echo 'OpenRC is not PID 1; no packages or configs changed.' >&2
+	exit 1
+}
+
+backup_root=/var/backups/larbs-x210ai
+install -d -m 0700 "$backup_root"
+backup=$(mktemp -d "$backup_root/artix-openrc-leftovers-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+pacman -Q > "$backup/packages-before.txt"
+
+# These are confirmed orphans on this machine. The zram generator is an
+# additional explicit package that only creates systemd units. Keep cryptsetup
+# for removable encrypted volumes and Meson for local native builds.
+set --
+for package in dbus-broker libmms lua54 tinysparql verdict; do
+	if pacman -Qq "$package" >/dev/null 2>&1 && pacman -Qtdq | grep -Fxq "$package"; then
+		set -- "$@" "$package"
+	fi
+done
+if pacman -Qq zram-generator >/dev/null 2>&1; then
+	set -- "$@" zram-generator
+fi
+
+if [ "$#" -gt 0 ]; then
+	echo "Removing unused packages: $*"
+	pacman -Rns "$@"
+else
+	echo 'No listed unused packages are installed.'
+fi
+
+# Preserve old systemd unit configuration out of the active config tree.
+# Artix is running OpenRC; none of these unowned units are used at runtime.
+if [ -d /etc/systemd ]; then
+	mv /etc/systemd "$backup/etc-systemd"
+	printf '%s\n' 'Moved /etc/systemd to the backup; /etc/containers/systemd was left untouched.'
+fi
+
+pacman -Q > "$backup/packages-after.txt"
+printf 'Installed package count: '
+pacman -Qq | wc -l
+echo "Backup: $backup"
+echo 'artix-archlinux-support remains installed for Chromium/Zen compatibility; it provides dependency compatibility, not a systemd init or service manager.'

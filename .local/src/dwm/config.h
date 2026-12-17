@@ -3,7 +3,7 @@
 /* Constants */
 #define TERMINAL "st"
 #define TERMCLASS "St"
-#define BROWSER "zen-browser-optimized"
+#define BROWSER "glide-browser-optimized"
 
 /* appearance */
 static unsigned int borderpx  = 3;        /* border pixel of windows */
@@ -59,7 +59,7 @@ static const Rule rules[] = {
 	{ "Gimp",     NULL,       NULL,          1 << 8,      0,           0,          0,         -1 },
 	/* Keep Zathura separate from coding terminals, but allow LF to swallow it. */
 	{ "org.pwmt.zathura", NULL, NULL,        0,           0,           0,          1,         -1,        0,        0,             1 },
-	{ "zen",       NULL,       NULL,          0,           0,           0,          1,         -1 },
+	{ "glide-glide", NULL,     NULL,          0,           0,           0,          1,         -1 },
 	/* Keep the on-demand radar viewer in a small floating window. */
 	{ NULL, NULL, "RainViewer radar", 0, 1, 0, 1, -1 },
 	/* Keep the clipboard picker visible across every workspace. */

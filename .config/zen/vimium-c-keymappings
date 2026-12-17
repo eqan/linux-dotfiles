@@ -1,3 +1,33 @@
 # Cycle Zen tabs with Alt+j / Alt+k, including while typing in page fields.
 map! <a-j> nextTab
 map! <a-k> previousTab
+
+# Keep Zen's native numbered-tab shortcuts; do not let Vimium C treat them as
+# count prefixes or consume them in insert mode.
+unmap! <a-1>
+unmap! <a-2>
+unmap! <a-3>
+unmap! <a-4>
+unmap! <a-5>
+unmap! <a-6>
+unmap! <a-7>
+unmap! <a-8>
+unmap! <a-9>
+unmap! <a-0>
+
+# Open the Vimium C suggestion/search panel in the current tab.
+map o Vomnibar.activate
+
+# Open a selected Vomnibar result in a new tab.
+map O Vomnibar.activateInNewTab
+
+# New tab, immediately focused in the Vomnibar for a URL or search query.
+map t createTab $then="Vomnibar.activate"
+
+# Search through open tabs with the same Vimium C panel.
+map T Vomnibar.activateTabs
+
+# Move through Vomnibar suggestions without stealing j/k from the query text.
+# These work in the Vomnibar, not Zen's browser-owned address-bar popup.
+mapKey <c-j:o> <down>
+mapKey <c-k:o> <up>

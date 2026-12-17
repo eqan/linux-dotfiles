@@ -1,0 +1,4 @@
+#!/bin/sh
+
+# SUDO_ASKPASS helper: dmenu's password mode masks the input.
+dmenu -fn Monospace-18 -P -p "${1:-Password required:}" <&-

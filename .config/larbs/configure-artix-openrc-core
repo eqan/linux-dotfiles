@@ -1,0 +1,137 @@
+#!/bin/sh
+# Register Artix's native OpenRC services without restarting the live desktop.
+
+set -eu
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "Run as root: sudo ~/.config/larbs/configure-artix-openrc-core" >&2
+	exit 1
+fi
+[ -f /etc/artix-release ] || {
+	echo "This helper requires Artix Linux." >&2
+	exit 1
+}
+[ "$(ps -p 1 -o comm= | tr -d '[:space:]')" = openrc-init ] || {
+	echo "Booted init is not OpenRC; no services changed." >&2
+	exit 1
+}
+
+init_dir=/etc/init.d
+default_dir=/etc/runlevels/default
+boot_dir=/etc/runlevels/boot
+sysinit_dir=/etc/runlevels/sysinit
+for required in udev NetworkManager bluetoothd dbus elogind cronie ly; do
+	[ -x "$init_dir/$required" ] || {
+		echo "Artix OpenRC service is missing: $init_dir/$required" >&2
+		exit 1
+	}
+done
+for required in "$default_dir" "$boot_dir" "$sysinit_dir"; do
+	[ -d "$required" ] || {
+		echo "Artix runlevel directory is missing: $required" >&2
+		exit 1
+	}
+done
+[ -r /etc/hostname ] || {
+	echo "/etc/hostname is missing; no services changed." >&2
+	exit 1
+}
+command -v hostname >/dev/null 2>&1 || {
+	echo "hostname command is missing; install inetutils before continuing." >&2
+	exit 1
+}
+
+if [ "${1:-}" = --rollback ]; then
+	[ "$#" -eq 2 ] || { echo "Usage: sudo $0 --rollback BACKUP_DIR" >&2; exit 2; }
+	backup=$2
+	[ -d "$backup" ] || { echo "Backup directory missing: $backup" >&2; exit 1; }
+	for pair in \
+		"rc-conf /etc/rc.conf" \
+		"hostname-conf /etc/conf.d/hostname" \
+		"runlevel-default $default_dir" \
+		"runlevel-boot $boot_dir" \
+		"runlevel-sysinit $sysinit_dir"; do
+		name=${pair%% *}
+		target=${pair#* }
+		if [ -f "$backup/$name.absent" ]; then
+			rm -rf "$target"
+		elif [ -e "$backup/$name" ]; then
+			rm -rf "$target"
+			cp -a "$backup/$name" "$target"
+		else
+			echo "Rollback data missing: $backup/$name" >&2
+			exit 1
+		fi
+	done
+	echo "Restored Artix OpenRC configuration from $backup. Active daemons were not restarted."
+	exit 0
+fi
+[ "$#" -eq 0 ] || { echo "Usage: sudo $0 [--rollback BACKUP_DIR]" >&2; exit 2; }
+
+machine_name=$(sed -n '1{s/[[:space:]]*$//;p;}' /etc/hostname)
+case $machine_name in
+	''|*[!A-Za-z0-9.-]*|.*|*.)
+		echo "Invalid hostname in /etc/hostname: '$machine_name'. No services changed." >&2
+		exit 1
+		;;
+esac
+
+backup_root=/var/backups/larbs-x210ai
+install -d -m 0755 "$backup_root"
+backup=$(mktemp -d "$backup_root/artix-openrc-core-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+save_one() {
+	name=$1
+	source=$2
+	if [ -e "$source" ] || [ -L "$source" ]; then
+		cp -a "$source" "$backup/$name"
+	else
+		: > "$backup/$name.absent"
+	fi
+}
+save_one rc-conf /etc/rc.conf
+save_one hostname-conf /etc/conf.d/hostname
+save_one runlevel-default "$default_dir"
+save_one runlevel-boot "$boot_dir"
+save_one runlevel-sysinit "$sysinit_dir"
+
+mkdir -p /etc/conf.d
+touch /etc/rc.conf
+set_rc_value() {
+	key=$1
+	value=$2
+	if grep -Eq "^[[:space:]]*$key[[:space:]]*=" /etc/rc.conf; then
+		sed -i -E "s|^[[:space:]]*$key[[:space:]]*=.*|$key=\"$value\"|" /etc/rc.conf
+	else
+		printf '%s="%s"\n' "$key" "$value" >> /etc/rc.conf
+	fi
+}
+set_rc_value rc_logger YES
+set_rc_value rc_log_path /var/log/rc.log
+set_rc_value rc_parallel YES
+
+if grep -Eq '^[[:space:]]*hostname[[:space:]]*=' /etc/conf.d/hostname; then
+	sed -i -E "s|^[[:space:]]*hostname[[:space:]]*=.*|hostname=\"$machine_name\"|" /etc/conf.d/hostname
+else
+	printf 'hostname="%s"\n' "$machine_name" >> /etc/conf.d/hostname
+fi
+
+rc-update add udev sysinit
+rc-update add NetworkManager default
+rc-update add bluetoothd default
+rc-update add dbus default
+rc-update del elogind default 2>/dev/null || true
+rc-update add elogind boot
+rc-update add cronie default
+rc-update add ly default
+rc-update del agetty.tty1 default 2>/dev/null || true
+rc-update del anydesk default 2>/dev/null || true
+rc-update del mpd default 2>/dev/null || true
+if awk '$1 !~ /^#/ && NF >= 4 && ($3 ~ /^(nfs|nfs4|cifs|smbfs|sshfs|davfs|fuse\.sshfs|glusterfs)$/ || $4 ~ /(^|,)_netdev(,|$)/) { found=1 } END { exit found ? 0 : 1 }' /etc/fstab; then
+	rc-update add netmount default
+else
+	rc-update del netmount default 2>/dev/null || true
+fi
+
+echo "Artix OpenRC service registration is complete; running services were left untouched."
+echo "Review with: rc-status --all"
+echo "Rollback: sudo ~/.config/larbs/configure-artix-openrc-core --rollback '$backup'"

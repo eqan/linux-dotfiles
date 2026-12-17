@@ -4,6 +4,21 @@
 set -u
 fail=0
 pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+distro_id=$(awk -F= '$1=="ID" {gsub(/"/,"",$2); print $2}' /etc/os-release)
+openrc_conf=/etc/openrc/rc.conf
+openrc_runlevels=/etc/openrc/runlevels/default
+openrc_conf_d=/etc/openrc/conf.d
+expected_profile='Artix-style OpenRC'
+case "$distro_id:$pid1" in
+	artix:openrc-init)
+		openrc_conf=/etc/rc.conf
+		openrc_runlevels=/etc/runlevels/default
+		openrc_conf_d=/etc/conf.d
+		expected_profile='Artix Linux - OpenRC'
+		;;
+	arch:openrc-init) ;;
+	arch:systemd) expected_profile='Arch Linux - systemd' ;;
+esac
 
 service_active() {
 	"$HOME/.local/bin/larbs-service" is-active "$1"
@@ -28,9 +43,9 @@ printf '%s\n' 'X210Ai desktop preflight'
 printf '%s\n' '========================'
 check 'running as the intended desktop user' test "$(id -un)" = e
 check 'running under systemd or OpenRC' sh -c 'test "$1" = systemd || test "$1" = openrc-init' sh "$pid1"
-check 'base distribution is Arch Linux' grep -Fxq 'ID=arch' /etc/os-release
+check 'base distribution is Arch Linux or Artix Linux' sh -c 'test "$1" = arch || test "$1" = artix' sh "$distro_id"
 check 'Fastfetch uses the Artix logo as the OpenRC visual identity' grep -Fq '"source": "artix"' "$HOME/.config/fastfetch/config.jsonc"
-check 'Fastfetch displays the Artix-style OpenRC profile, host, kernel, init, CPU, GPU, and memory' sh -c 'output=$(fastfetch --config "$HOME/.config/fastfetch/config.jsonc") && printf "%s\n" "$output" | grep -q "System profile .*Artix-style OpenRC" && printf "%s\n" "$output" | grep -q "Host" && printf "%s\n" "$output" | grep -q "Kernel" && printf "%s\n" "$output" | grep -q "Init System" && printf "%s\n" "$output" | grep -q "CPU" && printf "%s\n" "$output" | grep -q "GPU" && printf "%s\n" "$output" | grep -q "Memory"'
+check 'Fastfetch displays the selected distro profile, host, kernel, init, CPU, GPU, NPU, and memory' sh -c 'grep -Fq "\"format\": \"$1\"" "$HOME/.config/fastfetch/config.jsonc" && output=$(fastfetch --config "$HOME/.config/fastfetch/config.jsonc") && printf "%s\n" "$output" | grep -q "Host" && printf "%s\n" "$output" | grep -q "Kernel" && printf "%s\n" "$output" | grep -q "Init System" && printf "%s\n" "$output" | grep -q "CPU" && printf "%s\n" "$output" | grep -q "GPU" && printf "%s\n" "$output" | grep -q "NPU" && printf "%s\n" "$output" | grep -q "Memory"' sh "$expected_profile"
 check 'desktop user belongs to wheel' id -nG e | tr ' ' '\n' | grep -qx wheel
 check 'root is on ext4 (not the tiny EFI partition)' sh -c 'test "$(findmnt -no FSTYPE /)" = ext4'
 check 'hostname command required by OpenRC is installed' command -v hostname
@@ -39,8 +54,14 @@ check 'UEFI boot mode is active' test -d /sys/firmware/efi
 if [ "$pid1" = openrc-init ]; then
 	check 'GRUB boots OpenRC by default after a 3-second visible menu' sh -c 'grep -Eq "^[[:space:]]*GRUB_DEFAULT=\"?arch-openrc\"?[[:space:]]*$" /etc/default/grub && grep -Eq "^[[:space:]]*GRUB_TIMEOUT_STYLE=\"?menu\"?[[:space:]]*$" /etc/default/grub && grep -Eq "^[[:space:]]*GRUB_TIMEOUT=\"?3\"?[[:space:]]*$" /etc/default/grub'
 	check 'GRUB has normal and LTS OpenRC entries and no systemd Linux entries' sh -c 'grep -Fq -- "--id arch-openrc {" /boot/grub/custom.cfg && grep -Fq -- "--id arch-openrc-lts {" /boot/grub/custom.cfg && ! test -x /etc/grub.d/10_linux && ! grep -q gnulinux- /boot/grub/grub.cfg'
-	check 'OpenRC hides boot service output and starts independent services in parallel' sh -c 'grep -Eq "^[[:space:]]*rc_logger=\"YES\"[[:space:]]*$" /etc/openrc/rc.conf && grep -Eq "^[[:space:]]*rc_parallel=\"YES\"[[:space:]]*$" /etc/openrc/rc.conf && grep -Eq "^[[:space:]]*rc_verbose=\"NO\"[[:space:]]*$" /etc/openrc/rc.conf'
-	check 'network mount service matches /etc/fstab' sh -c 'if awk '\''$1 !~ /^#/ && NF >= 4 && ($3 ~ /^(nfs|nfs4|cifs|smbfs|sshfs|davfs|fuse\.sshfs|glusterfs)$/ || $4 ~ /(^|,)_netdev(,|$)/) { found=1 } END { exit found ? 0 : 1 }'\'' /etc/fstab; then test -L /etc/runlevels/default/netmount; else test ! -e /etc/runlevels/default/netmount; fi'
+	check 'OpenRC recovery gettys are enabled on tty2 through tty6' sh -c 'for n in 2 3 4 5 6; do test -e "$1/agetty.tty$n" && grep -Eq "^[[:space:]]*baud=\"38400\"[[:space:]]*$" "$2/agetty.tty$n" && grep -Eq "^[[:space:]]*term_type=\"linux\"[[:space:]]*$" "$2/agetty.tty$n" || exit 1; done' sh "$openrc_runlevels" "$openrc_conf_d"
+	check 'OpenRC boot logging is retained and independent services start in parallel' sh -c 'grep -Eq "^[[:space:]]*rc_logger=\"YES\"[[:space:]]*$" "$1" && grep -Eq "^[[:space:]]*rc_parallel=\"YES\"[[:space:]]*$" "$1"' sh "$openrc_conf"
+	check 'network mount service matches /etc/fstab' sh -c 'if awk '\''$1 !~ /^#/ && NF >= 4 && ($3 ~ /^(nfs|nfs4|cifs|smbfs|sshfs|davfs|fuse\.sshfs|glusterfs)$/ || $4 ~ /(^|,)_netdev(,|$)/) { found=1 } END { exit found ? 0 : 1 }'\'' /etc/fstab; then test -L "$1/netmount"; else test ! -e "$1/netmount"; fi' sh "$openrc_runlevels"
+	if [ "$distro_id" = artix ]; then
+		check 'Artix has no systemd runtime, leftover zram generator or D-Bus broker, old mirrorlist, or Arch OpenRC packages' sh -c '! pacman -Qq | grep -Eq "^(systemd($|-)|libsystemd($|-)|lib32-systemd($|-)|lib32-libsystemd($|-)|zram-generator$|dbus-broker$|pacman-mirrorlist$|dbus-units$|dbus-broker-units$|openrc-arch-services-git$|openrc-debug$|yay-debug$|sysvinit$|udev-openrc$|consolekit(-openrc)?$)"'
+		check 'Artix compatibility package and native service variants are installed' pacman -Q artix-archlinux-support artix-mirrorlist dbus-openrc networkmanager-openrc bluez-openrc cronie-openrc elogind-openrc ly-openrc
+		check 'AnyDesk OpenRC service uses Artix NetworkManager name' sh -c 'grep -Eq "^[[:space:]]*need NetworkManager[[:space:]]*$" /etc/init.d/anydesk'
+	fi
 else
 	check 'GRUB keeps the systemd Arch entry as default and shows a menu for at least 3 seconds' sh -c 'grep -Eq "^[[:space:]]*GRUB_DEFAULT=0[[:space:]]*$" /etc/default/grub && grep -Eq "^[[:space:]]*GRUB_TIMEOUT_STYLE=menu[[:space:]]*$" /etc/default/grub && grep -Eq "^[[:space:]]*GRUB_TIMEOUT=([3-9]|[1-5][0-9]|60)[[:space:]]*$" /etc/default/grub'
 fi
@@ -52,7 +73,9 @@ check 'dmenu and st binaries are installed' sh -c 'test -x "$HOME/.local/bin/dme
 check 'Xorg runtime and build libraries are installed' pacman -Q xorg-server xorg-xinit xorg-xrandr xorg-xsetroot xorg-xrdb xorg-xprop xorg-xset xorg-xmodmap xorg-setxkbmap xorg-xinput libx11 libxft libxinerama libxfixes libxrender libxext libxrandr libxcb xcb-util xcb-util-renderutil xcb-util-wm freetype2 fontconfig harfbuzz pkgconf gtk3 sqlite
 check 'France-prioritized pacman mirror helper is installed' sh -c 'command -v reflector >/dev/null && test -x "$HOME/.config/larbs/configure-mirrors"'
 check 'yay uses the official AUR RPC and Git endpoints' sh -c 'yay -P -g 2>/dev/null | grep -Fq "\"aururl\": \"https://aur.archlinux.org\"" && yay -P -g 2>/dev/null | grep -Fq "\"aurrpcurl\": \"https://aur.archlinux.org/rpc?\""'
-check 'desktop applications used by dwm are installed' pacman -Q zen-browser-bin anydesk-bin abook simple-mtpfs mutt-wizard newsboat xdg-desktop-portal-termfilechooser-hunkyburrito-git
+check 'desktop applications used by dwm are installed' pacman -Q anydesk-bin abook simple-mtpfs mutt-wizard newsboat
+check 'Glide browser is installed in the user-local versioned directory' test -x "$HOME/.local/opt/glide-browser/0.1.67a/glide"
+check 'Glide launchers and custom configuration are installed' sh -c 'test -x "$HOME/.local/bin/glide" && test -x "$HOME/.local/bin/glide-browser-optimized" && test -r "$HOME/.config/glide/glide.ts" && test -r "$HOME/.config/glide/zen-theme.css"'
 check 'dwm command helpers are installed' sh -c 'test -x "$HOME/.local/bin/dmenuunicode" && test -x "$HOME/.local/bin/dmenusnippet" && test -x "$HOME/.local/bin/displayselect" && test -x "$HOME/.local/bin/dmenurecord"'
 check 'background AI agent cleanup command is installed' test -x "$HOME/.local/bin/stop-ai-agents"
 check 'Mod+F1 shortcut catalog includes emoji, workspace, and night-light bindings' sh -c 'shortcut_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"; test -r "$shortcut_file" && grep -Fq "Mod+grave" "$shortcut_file" && grep -Fq "Mod+Ctrl+Shift+1…9" "$shortcut_file" && grep -Fq "Mod+Shift+F11" "$shortcut_file" && grep -Fq "night mode" "$shortcut_file"'
@@ -69,7 +92,7 @@ check 'screen brightness widget is installed and configured' sh -c 'test -x "$HO
 check 'cached lightweight RainViewer radar viewer is configured' sh -c 'test -x "$HOME/.local/bin/statusbar/sb-weather" && test -x "$HOME/.local/bin/weather-location" && test -x "$HOME/.local/bin/weather-map-base" && test -x "$HOME/.local/bin/weather-radar" && grep -Fq "sb-weather" "$HOME/.local/src/dwmblocks/config.h" && grep -Fq "weather-radar" "$HOME/.local/src/dwm/config.h" && command -v jq >/dev/null && command -v curl >/dev/null && command -v ffmpeg >/dev/null && command -v mpv >/dev/null && command -v socat >/dev/null && command -v python3 >/dev/null && command -v fc-match >/dev/null && grep -Fq "larbs-weather-location" /usr/local/libexec/larbs-timezone-detect'
 check 'manual night-light toggle and status block are installed' sh -c 'pacman -Q gammastep >/dev/null 2>&1 && test -x "$HOME/.local/bin/nightlight" && test -x "$HOME/.local/bin/statusbar/sb-nightlight" && grep -Fq "sb-nightlight" "$HOME/.local/src/dwmblocks/config.h" && grep -Fq "nightlight toggle" "$HOME/.local/src/dwm/config.h"'
 check 'brightness keys use the active-session backlight helper' sh -c 'test -x "$HOME/.local/bin/brightness-step" && grep -Fq "XF86XK_MonBrightnessUp" "$HOME/.local/src/dwm/config.h" && grep -Fq "XF86XK_MonBrightnessDown" "$HOME/.local/src/dwm/config.h" && grep -Fq "brightness-step" "$HOME/.local/src/dwm/config.h"'
-check 'NetworkManager is active for timezone detection' service_active NetworkManager.service
+check 'NetworkManager reports an active connection for timezone detection' sh -c 'nmcli -t -f RUNNING,STATE general 2>/dev/null | grep -q "^running:connected$"'
 check 'timezone connectivity dispatcher is installed' test -x /etc/NetworkManager/dispatcher.d/90-larbs-timezone
 check 'timezone geolocation helper is installed' test -x /usr/local/libexec/larbs-timezone-detect
 check 'dwm session launches the user-built window manager' grep -Fqx 'exec ssh-agent "$HOME/.local/bin/dwm"' "$HOME/.config/x11/xinitrc"
@@ -101,7 +124,7 @@ check 'Xft DPI is 186' sh -c 'grep -Eq "^[[:space:]]*Xft\.dpi:[[:space:]]*186" "
 check 'LY starts on tty1' service_enabled ly@tty1.service
 check 'large Terminus console font is installed' pacman -Q terminus-font
 check 'Ly-compatible large console font is installed' sh -c 'test -r /usr/local/share/kbd/consolefonts/larbs-ter-132n.psf.gz || test -r /usr/share/kbd/consolefonts/ter-132n.psf.gz'
-check 'large Terminus console font is configured' grep -Eq '^FONT=/usr/(local/share/kbd/consolefonts/larbs-ter-132n|share/kbd/consolefonts/ter-132n)\.psf\.gz$' /etc/vconsole.conf
+check 'large Terminus console font is configured for mkinitcpio' grep -Fxq 'FONT=ter-132n' /etc/vconsole.conf
 check 'Windows boot probing is installed' command -v os-prober
 if [ "$pid1" = openrc-init ]; then
 	check 'systemd Linux entries are disabled in GRUB' sh -c '! test -x /etc/grub.d/10_linux'
@@ -133,11 +156,19 @@ check 'on-demand AnyDesk launch commands are installed' sh -c 'test -x "$HOME/.l
 check 'clipboard image tools are installed' sh -c 'command -v xclip >/dev/null && command -v nsxiv >/dev/null'
 check 'terminal file manager is installed' command -v lf
 check 'lf DOCX preview handler is installed' grep -Fq 'application/vnd.openxmlformats-officedocument.wordprocessingml.document)' "$HOME/.config/lf/preview"
-check 'XDG portal file chooser packages are installed' sh -c 'pacman -Q xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-termfilechooser-hunkyburrito-git >/dev/null 2>&1'
+check 'XDG portal manager and GTK fallback are installed' pacman -Q xdg-desktop-portal xdg-desktop-portal-gtk
 check 'XDG file chooser routes to termfilechooser' grep -qx 'org.freedesktop.impl.portal.FileChooser=termfilechooser' "$HOME/.config/xdg-desktop-portal/portals.conf"
-check 'Zen uses the XDG file picker' grep -qx 'user_pref("widget.use-xdg-desktop-portal.file-picker", 1);' "$HOME/.config/zen/larbs-user.js"
-check 'Zen Betterfox privacy settings are configured' sh -c 'grep -Fqx '\''user_pref("privacy.globalprivacycontrol.enabled", true);'\'' "$HOME/.config/zen/larbs-user.js" && grep -Fqx '\''user_pref("permissions.default.desktop-notification", 2);'\'' "$HOME/.config/zen/larbs-user.js" && grep -Fqx '\''user_pref("toolkit.telemetry.unified", false);'\'' "$HOME/.config/zen/larbs-user.js"'
-check 'Zen browser is installed' command -v zen-browser
+if [ "$(ps -p 1 -o comm= | tr -d '[:space:]')" = openrc-init ]; then
+	check 'OpenRC file chooser backend is built without systemd libraries' sh -c 'test -x "$HOME/.local/libexec/xdg-desktop-portal-termfilechooser" && ! ldd "$HOME/.local/libexec/xdg-desktop-portal-termfilechooser" | grep -Eq "libsystemd|not found"'
+	check 'OpenRC D-Bus activation uses the user backend' grep -Fqx "Exec=$HOME/.local/libexec/xdg-desktop-portal-termfilechooser" "$HOME/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.termfilechooser.service"
+	check 'OpenRC portal metadata enables dwm' grep -q '^UseIn=dwm;' "$HOME/.local/share/xdg-desktop-portal/portals/termfilechooser.portal"
+	check 'OpenRC systemd-linked AUR chooser package is removed' sh -c '! pacman -Qq xdg-desktop-portal-termfilechooser-hunkyburrito-git >/dev/null 2>&1'
+else
+	check 'systemd file chooser backend package is installed' pacman -Q xdg-desktop-portal-termfilechooser-hunkyburrito-git
+fi
+check 'Glide carries the curated XDG picker and privacy preferences' sh -c 'grep -Fq '\''"widget.use-xdg-desktop-portal.file-picker": 1'\'' "$HOME/.config/glide/glide.ts" && grep -Fq '\''"privacy.globalprivacycontrol.enabled": true'\'' "$HOME/.config/glide/glide.ts" && grep -Fq '\''"permissions.default.desktop-notification": 2'\'' "$HOME/.config/glide/glide.ts" && grep -Fq '\''"toolkit.telemetry.unified": false'\'' "$HOME/.config/glide/glide.ts"'
+check 'Glide is the default web browser' sh -c '[ "$(xdg-settings get default-web-browser)" = glide-browser.desktop ] && [ "$(xdg-mime query default x-scheme-handler/http)" = glide-browser.desktop ] && [ "$(xdg-mime query default x-scheme-handler/https)" = glide-browser.desktop ]'
+check 'Zen package is removed after the Glide cutover' sh -c '! pacman -Qq zen-browser-bin >/dev/null 2>&1'
 check 'LTS fallback kernel is installed' pacman -Q linux-lts
 check 'Timeshift and package-cache tools are installed' pacman -Q timeshift pacman-contrib
 check 'automatic Timeshift cleanup service is active' service_active cronie.service

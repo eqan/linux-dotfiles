@@ -9,7 +9,7 @@
   "modules": [
     "title",
     "separator",
-    { "type": "custom", "key": "System profile", "format": "Artix-style OpenRC" },
+    { "type": "custom", "key": "System profile", "format": "Artix Linux - OpenRC" },
     { "type": "custom", "key": "Host", "format": "Lenovo X210Ai" },
     "kernel",
     "initSystem",
@@ -21,6 +21,13 @@
     "terminal",
     "cpu",
     "gpu",
+    {
+      "type": "command",
+      "key": "NPU",
+      "text": "if [ -e /sys/class/accel/accel0 ]; then printf 'Intel AI Boost (Meteor Lake)'; else printf 'Not detected'; fi",
+      "format": "{result}",
+      "useOutput": "stdout"
+    },
     "memory",
     "disk",
     "battery"

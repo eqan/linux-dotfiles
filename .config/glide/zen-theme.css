@@ -1,0 +1,151 @@
+/*
+ * Port of the two enabled Zen mods in the active release profile:
+ * Tab Numbers by @philmard and Better Unloaded Tabs by @Felkazz.
+ * Zen workspace/compact-sidebar selectors are replaced with Firefox tab-strip
+ * selectors; values match the active Zen compact-sidebar defaults.
+ */
+
+:root {
+  --uc-tab-collapsed-width: 42px;
+}
+
+/* Remove the browser-drawn minimize, maximize, and close controls. */
+.titlebar-buttonbox-container,
+#titlebar-buttonbox,
+.titlebar-buttonbox,
+.titlebar-button {
+  display: none !important;
+}
+
+/* Keep the browser toolbar focused on navigation and the address/search bar. */
+#nav-bar-customization-target > toolbarbutton:not(#sidebar-button):not(#back-button):not(#forward-button):not(#reload-button):not(#stop-button):not(#PanelUI-menu-button):not(#glide-toolbar-mode-button),
+#nav-bar-customization-target > toolbaritem:not(#stop-reload-button):not(#urlbar-container),
+#star-button-box,
+#star-button,
+#translations-button {
+  display: none !important;
+}
+
+/* Show the active mode as a readable label beside the menu button. */
+#glide-toolbar-mode-button {
+  display: -moz-box !important;
+  box-sizing: border-box !important;
+  position: absolute !important;
+  inset-inline-end: 4px !important;
+  inset-block-start: 50% !important;
+  transform: translateY(-50%) !important;
+  z-index: 2 !important;
+  flex: none !important;
+  width: max-content !important;
+  min-width: 68px !important;
+  max-width: none !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 9px !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  white-space: nowrap !important;
+  text-align: center !important;
+  text-decoration: none !important;
+  font-family: "Roboto Mono", monospace !important;
+  font-size: 0.8rem !important;
+  font-weight: 600 !important;
+  color: var(--toolbar-color, var(--glide-fg)) !important;
+  background-color: var(--toolbar-bgcolor, var(--glide-bg)) !important;
+  border: 1px solid color-mix(in srgb, var(--toolbar-color, var(--glide-fg)) 24%, transparent) !important;
+  border-inline-start: 3px solid color-mix(in srgb, var(--glide-current-mode-color) 55%, var(--toolbar-bgcolor, var(--glide-bg))) !important;
+  box-shadow: none !important;
+  border-radius: 5px !important;
+}
+
+#glide-toolbar-mode-button::after {
+  content: none !important;
+  display: none !important;
+}
+
+#glide-toolbar-mode-button .toolbarbutton-badge-stack {
+  display: none !important;
+}
+
+#nav-bar-customization-target > toolbarspring {
+  display: none !important;
+}
+
+#nav-bar-customization-target {
+  min-width: 0 !important;
+  position: relative !important;
+}
+
+#urlbar-container {
+  flex: 1 1 0 !important;
+  width: 0 !important;
+  min-width: 160px !important;
+  max-width: none !important;
+  margin-inline-end: 80px !important;
+}
+
+#urlbar {
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+/* The empty bookmarks row adds a second toolbar in a fresh profile. */
+#PersonalToolbar {
+  display: none !important;
+}
+
+/* Improve browser-control icon contrast while following the system theme. */
+@media (prefers-color-scheme: dark) {
+  #navigator-toolbox .toolbarbutton-icon,
+  #navigator-toolbox .urlbar-icon {
+    filter: brightness(1.28) !important;
+  }
+}
+
+#tabbrowser-tabs {
+  counter-reset: larbs-tab-number;
+}
+
+#tabbrowser-tabs .tabbrowser-tab {
+  counter-increment: larbs-tab-number;
+}
+
+#tabbrowser-tabs .tabbrowser-tab > .tab-stack > .tab-content {
+  position: relative !important;
+}
+
+#tabbrowser-tabs .tabbrowser-tab > .tab-stack > .tab-content::after {
+  content: counter(larbs-tab-number);
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 2px;
+  z-index: 1;
+  color: inherit;
+  font-size: 90%;
+  font-weight: normal;
+  pointer-events: none;
+}
+
+#tabbrowser-tabs .tabbrowser-tab .tab-close-button {
+  visibility: hidden;
+  opacity: 0;
+  width: 0;
+  margin: 0;
+}
+
+#tabbrowser-tabs .tabbrowser-tab:hover .tab-close-button {
+  visibility: visible;
+  opacity: 1;
+  width: initial;
+  margin-inline: initial;
+}
+
+#tabbrowser-tabs .tabbrowser-tab:hover > .tab-stack > .tab-content::after {
+  opacity: 0;
+}
+
+/* Directly reusable from Zen's Better Unloaded Tabs mod. */
+#tabbrowser-tabs .tabbrowser-tab[pending="true"] {
+  filter: grayscale(1);
+  opacity: 0.5;
+}

@@ -14,6 +14,7 @@ command -v yay >/dev/null 2>&1 || {
 }
 
 pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+distro_id=$(awk -F= '$1=="ID" {gsub(/"/,"",$2); print $2}' /etc/os-release)
 case $pid1 in
 	openrc-init)
 		init_mode=openrc
@@ -25,6 +26,14 @@ case $pid1 in
 		;;
 	*) echo "Unsupported init system (PID 1 is '$pid1')." >&2; exit 1 ;;
 esac
+
+case "$distro_id:$init_mode" in
+	artix:openrc) profile='Artix Linux - OpenRC' ;;
+	arch:systemd) profile='Arch Linux - systemd' ;;
+	*) echo "Fresh installs require Arch/systemd or Artix/OpenRC; this bootstrap does not migrate an existing installation." >&2; exit 1 ;;
+esac
+sed -i -E "s|(\"key\": \"System profile\", \"format\": \")[^\"]*(\")|\\1$profile\\2|" \
+	"$HOME/.config/fastfetch/config.jsonc"
 
 # Install the full graphical stack and every runtime/build dependency used by
 # the repository's dwm, dmenu, st, dwmblocks, clipboard, and desktop helpers.
@@ -58,6 +67,10 @@ sudo pacman -Syu --needed --noconfirm \
 	ntfs-3g udisks2 cryptsetup podman distrobox
 
 if [ "$init_mode" = openrc ]; then
+	if [ "$distro_id" = artix ]; then
+		sudo pacman -Syu --needed --noconfirm artix-archlinux-support artix-mirrorlist \
+			dbus-openrc networkmanager-openrc bluez-openrc cronie-openrc elogind-openrc ly-openrc
+	fi
 	# Arch's PPD D-Bus activation expects systemd. OpenRC uses the native EPP
 	# helper instead, so keep the systemd-only daemon out of this installation.
 	if pacman -Qq power-profiles-daemon >/dev/null 2>&1; then
@@ -73,15 +86,29 @@ fi
 
 # Desktop applications with no suitable official repository packages.
 yay -S --needed \
-	abook anydesk-bin mutt-wizard simple-mtpfs zen-browser-bin \
-	xdg-desktop-portal-termfilechooser-hunkyburrito-git
+	abook anydesk-bin mutt-wizard simple-mtpfs
+
+if [ "$init_mode" = openrc ]; then
+	# The AUR binary links libsystemd; build this small backend against
+	# libelogind and activate it from the per-user D-Bus service directory.
+	"$HOME/.config/larbs/install-termfilechooser-openrc"
+	if pacman -Qq xdg-desktop-portal-termfilechooser-hunkyburrito-git >/dev/null 2>&1; then
+		yay -R --noconfirm xdg-desktop-portal-termfilechooser-hunkyburrito-git
+	fi
+else
+	yay -S --needed xdg-desktop-portal-termfilechooser-hunkyburrito-git
+fi
 
 # OpenRC must have the local-console Xorg fallback and core daemons ready
 # before Ly is registered on tty1. The systemd installation retains its usual
 # logind-based Xorg access and system services.
 if [ "$init_mode" = openrc ]; then
 	sudo "$HOME/.config/larbs/configure-openrc-xorg"
-	sudo "$HOME/.config/larbs/configure-openrc-core"
+	if [ "$distro_id" = artix ]; then
+		sudo "$HOME/.config/larbs/configure-artix-openrc-core"
+	else
+		sudo "$HOME/.config/larbs/configure-openrc-core"
+	fi
 	sudo "$HOME/.config/larbs/install-openrc-desktop-services"
 	sudo rc-update del anydesk default 2>/dev/null || true
 	sudo rc-service anydesk stop 2>/dev/null || true
@@ -107,7 +134,10 @@ sudo "$HOME/.config/larbs/install-ly-upstream"
 "$HOME/.config/larbs/install-docxy"
 nvim --headless '+PlugInstall --sync' +qa
 "$HOME/.config/larbs/install-glues-minimal"
-"$HOME/.config/larbs/install-zen-mods" --enable
+"$HOME/.config/larbs/install-glide"
+if pacman -Qq zen-browser-bin >/dev/null 2>&1; then
+	sudo pacman -R --noconfirm zen-browser-bin
+fi
 
 # Remove programs and themes that this setup replaced.
 for package in copyq clipnotify gtk-theme-arc-gruvbox-git lightdm-gtk-greeter lightdm; do
@@ -179,8 +209,6 @@ if [ "$init_mode" = systemd ]; then
 	systemctl --user enable --now bluetooth-autoconnect.service
 	systemctl --user enable --now x210ai-power.service
 fi
-"$HOME/.local/bin/zen-tune"
-
 # Keep the searchable shortcut catalog in sync with the compiled dwm config.
 shortcut_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"
 install -Dm644 "$HOME/.config/larbs/dwm-shortcuts" "$shortcut_file"
@@ -191,7 +219,7 @@ for helper in \
 	camview camview-box clipboard-copy clipboard-images \
 	displayselect dmenurecord dmenuunicode lfub mounter nightlight \
 	pauseallmpv remapd remaps ros2box setbg shortcuts-edit shortcuts-menu \
-	shutdown sysact td-toggle topdf torwrap unmounter zen-browser-optimized zen-tune \
+	shutdown sysact td-toggle topdf torwrap unmounter glide glide-browser-optimized \
 	statusbar/sb-battery statusbar/sb-bluetooth statusbar/sb-brightness \
 	statusbar/sb-camera statusbar/sb-clipboard statusbar/sb-clock \
 	statusbar/sb-cpu statusbar/sb-internet statusbar/sb-memory statusbar/sb-weather \

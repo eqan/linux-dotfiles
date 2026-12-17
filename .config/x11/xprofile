@@ -12,6 +12,8 @@ xrdb -merge "${XDG_CONFIG_HOME:-$HOME/.config}/x11/xresources"
 # Prefer the user-built suckless programs and desktop helpers. Status modules
 # live in their own directory, so dwmblocks must be able to resolve `sb-*`.
 export PATH="$HOME/.local/bin/statusbar:$HOME/.local/bin:$PATH"
+# Make graphical sudo requests use the masked dmenu password prompt.
+export SUDO_ASKPASS="$HOME/.local/bin/dmenupass"
 # Start or restore the selected blue-light filter mode after X has a display.
 nightlight restore >/dev/null 2>&1 &
 # Make the configured zsh startup files available to terminals launched by dwm.

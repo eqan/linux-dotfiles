@@ -1,0 +1,101 @@
+#!/bin/sh
+# Build the LF portal backend against the non-systemd sd-bus library on OpenRC.
+
+set -eu
+
+[ "$(id -u)" -ne 0 ] || {
+	echo 'Run this as the desktop user, not as root.' >&2
+	exit 1
+}
+
+pid1=$(ps -p 1 -o comm= | tr -d '[:space:]')
+[ "$pid1" = openrc-init ] || {
+	echo "This compatibility build is for OpenRC sessions; PID 1 is '$pid1'." >&2
+	exit 1
+}
+
+for tool in git meson ninja pkg-config python3 ldd; do
+	command -v "$tool" >/dev/null 2>&1 || {
+		echo "Required build tool is missing: $tool" >&2
+		exit 1
+	}
+done
+
+if ! pkg-config --exists libelogind; then
+	echo 'libelogind development metadata is required for the OpenRC file chooser build.' >&2
+	exit 1
+fi
+sd_bus_provider=libelogind
+
+cache_root=${XDG_CACHE_HOME:-$HOME/.cache}/larbs
+source_dir=$cache_root/termfilechooser-v1.5.0
+build_dir=$cache_root/termfilechooser-build
+mkdir -p "$cache_root"
+
+if [ ! -d "$source_dir/.git" ]; then
+	rm -rf "$source_dir"
+	git clone --depth 1 --branch v1.5.0 \
+		https://github.com/hunkyburrito/xdg-desktop-portal-termfilechooser \
+		"$source_dir"
+else
+	git -C "$source_dir" fetch --depth 1 origin refs/tags/v1.5.0:refs/tags/v1.5.0
+	git -C "$source_dir" checkout --detach v1.5.0
+fi
+
+if [ -f "$build_dir/build.ninja" ]; then
+	meson setup --wipe "$build_dir" "$source_dir" \
+		--prefix="$HOME/.local" --libexecdir=libexec --datadir=share \
+		--sysconfdir=. -Dsd-bus-provider="$sd_bus_provider" \
+		-Dsystemd=disabled -Dman-pages=disabled
+else
+	meson setup "$build_dir" "$source_dir" \
+		--prefix="$HOME/.local" --libexecdir=libexec --datadir=share \
+		--sysconfdir=. -Dsd-bus-provider="$sd_bus_provider" \
+		-Dsystemd=disabled -Dman-pages=disabled
+fi
+ninja -C "$build_dir"
+
+stage=$(mktemp -d "${TMPDIR:-/tmp}/larbs-termfilechooser.XXXXXX")
+trap 'rm -rf "$stage"' EXIT HUP INT TERM
+DESTDIR="$stage" ninja -C "$build_dir" install
+
+staged_bin=$stage$HOME/.local/libexec/xdg-desktop-portal-termfilechooser
+staged_service=$stage$HOME/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.termfilechooser.service
+staged_portal=$stage$HOME/.local/share/xdg-desktop-portal/portals/termfilechooser.portal
+[ -x "$staged_bin" ] && [ -r "$staged_service" ] && [ -r "$staged_portal" ] || {
+	echo 'The staged portal backend is incomplete; no user files were changed.' >&2
+	exit 1
+}
+
+python3 - "$staged_portal" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as stream:
+    lines = stream.readlines()
+for i, line in enumerate(lines):
+    if line.startswith("UseIn="):
+        desktops = line.rstrip("\n").split("=", 1)[1].split(";")
+        if "dwm" not in desktops:
+            desktops.insert(0, "dwm")
+        lines[i] = "UseIn=" + ";".join(desktops) + "\n"
+        break
+else:
+    lines.append("UseIn=dwm\n")
+with open(path, "w", encoding="utf-8") as stream:
+    stream.writelines(lines)
+PY
+
+install -Dm755 "$staged_bin" "$HOME/.local/libexec/xdg-desktop-portal-termfilechooser"
+install -Dm644 "$staged_service" \
+	"$HOME/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.termfilechooser.service"
+install -Dm644 "$staged_portal" \
+	"$HOME/.local/share/xdg-desktop-portal/portals/termfilechooser.portal"
+
+if ldd "$HOME/.local/libexec/xdg-desktop-portal-termfilechooser" | grep -q 'not found'; then
+	echo 'The rebuilt file chooser still has an unresolved shared library.' >&2
+	exit 1
+fi
+
+echo "LF file chooser backend rebuilt with $sd_bus_provider and installed for this user."
+echo 'The next graphical login will load its D-Bus activation override automatically.'

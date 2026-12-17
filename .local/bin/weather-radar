@@ -70,7 +70,7 @@ work=
 trap '[ -z "$work" ] || rm -rf "$work"; rmdir "$lock" 2>/dev/null || true' EXIT HUP INT TERM
 
 resolve_ipv4() {
-	timeout 3 getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
+	timeout 10 getent ahostsv4 "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
 }
 
 curl_resolved() {
@@ -95,7 +95,8 @@ command -v python3 >/dev/null 2>&1 || { notify-send 'Weather radar' 'python3 is 
 work=$(mktemp -d "$cache_root/.build.XXXXXX")
 
 if ! error=$(curl_resolved 'https://api.rainviewer.com/public/weather-maps.json' \
-	-fsS --connect-timeout 5 --max-time 12 -o "$work/maps.json" 2>&1); then
+	-fsS --connect-timeout 10 --max-time 25 --retry 2 --retry-connrefused \
+	--retry-delay 1 -o "$work/maps.json" 2>&1); then
 	notify-send 'Weather radar' "RainViewer metadata request failed: $error"
 	exit 1
 fi
@@ -117,10 +118,12 @@ download_frame() {
 	url=$1
 	output=$2
 	if [ -n "$tile_ip" ]; then
-		curl --resolve "$tile_host:443:$tile_ip" -fsS --connect-timeout 5 \
-			--max-time 12 "$url" -o "$output"
+		curl --resolve "$tile_host:443:$tile_ip" -fsS --connect-timeout 10 \
+			--max-time 25 --retry 2 --retry-connrefused --retry-delay 1 \
+			"$url" -o "$output"
 	else
-		curl -fsS --connect-timeout 5 --max-time 12 "$url" -o "$output"
+		curl -fsS --connect-timeout 10 --max-time 25 --retry 2 \
+			--retry-connrefused --retry-delay 1 "$url" -o "$output"
 	fi
 }
 

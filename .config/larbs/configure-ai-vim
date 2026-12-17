@@ -6,7 +6,8 @@ set -eu
 python3 - "$HOME/.codex/config.toml" \
 	"$HOME/.grok/config.toml" \
 	"$HOME/.cursor/cli-config.json" \
-	"${XDG_CONFIG_HOME:-$HOME/.config}/cursor/cli-config.json" <<'PY'
+	"${XDG_CONFIG_HOME:-$HOME/.config}/cursor/cli-config.json" \
+	"$HOME/.claude/settings.json" <<'PY'
 import json
 import os
 import re
@@ -106,7 +107,7 @@ set_toml_bools(Path(sys.argv[2]), "ui", {"simple_mode": False, "vim_mode": True}
 set_toml_bools(Path(sys.argv[2]), "cli", {"auto_update": False})
 
 
-cursor_paths = list(dict.fromkeys(Path(arg) for arg in sys.argv[3:]))
+cursor_paths = list(dict.fromkeys(Path(arg) for arg in sys.argv[3:5]))
 if not any(path.exists() for path in cursor_paths):
     cursor_paths = [cursor_paths[-1]]
 
@@ -121,5 +122,16 @@ for path in cursor_paths:
     document.setdefault("editor", {})["vimMode"] = True
     atomic_write(path, json.dumps(document, indent=2, ensure_ascii=False) + "\n", mode)
 
-print("Configured Vim input and manual-update mode for Codex, Grok Build, and Cursor-compatible agent CLIs.")
+claude_path = Path(sys.argv[5])
+claude_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+if claude_path.exists():
+	document = json.loads(claude_path.read_text(encoding="utf-8"))
+	mode = stat.S_IMODE(claude_path.stat().st_mode)
+else:
+	document = {}
+	mode = 0o600
+document["editorMode"] = "vim"
+atomic_write(claude_path, json.dumps(document, indent=2, ensure_ascii=False) + "\n", mode)
+
+print("Configured Vim input for Codex, Grok Build, Claude Code, and Cursor-compatible agent CLIs.")
 PY
