@@ -33,23 +33,30 @@ See the [representative application screenshots](docs/screenshots/README.md). Th
 - **Glide Browser:** the checksum-pinned official release is installed under
   `~/.local/opt/glide-browser/` and is the default for web links and HTML files.
   Glide's config carries over the curated Zen fonts, XDG file picker, hardware
-  rendering, cache and process limits, privacy preferences, and disabled
+  rendering, Firefox process settings, privacy preferences, and disabled
   telemetry/recommendations. Glide keeps its system-aware browser theme; the
   custom stylesheet ports Zen's compact tab numbers and dimmed unloaded tabs,
   shows the active Glide mode as a readable theme-matched label with a mode-color
   accent beside the menu button, hides extension and bookmark toolbar icons, window controls, and the
-  new-tab pencil, and lets the address/search bar take the remaining toolbar
-  width. Glide starts on its default `about:newtab` page instead of restoring
-  the previous session. `Alt+j` / `Alt+k` switch
-  tabs, `Alt+1`–`Alt+9`
-  select a tab, `o` opens the current address/search bar, `/` opens find-in-page,
+  new-tab pencil, brightens browser-control icons in dark mode, and lets the
+  address/search bar take the remaining toolbar width. `Alt+e` opens a fuzzy
+  list of installed extensions; type a name and press Enter to open its options
+  page, popup, or Add-ons details page when it has neither. `Alt+Shift+e` opens
+  the full Add-ons Manager.
+  Glide starts on its default `about:newtab` page; restored pinned tabs
+  stay unloaded until selected. `Alt+j` / `Alt+k` switch
+  tabs, `Alt+1`–`Alt+8` select tabs by position, `Alt+9` selects the last tab,
+  `o` opens the current address/search bar, `/` opens find-in-page,
   `n` / `N` move to the next/previous match, `O` and `t` open a new tab, `T`
   searches open tabs, and `f` / `F` hint links in the current/new tab.
-  `Alt+s` opens settings, `Alt+e` opens
-  extensions, `Alt+h` toggles History, `Alt+Shift+h` opens the History Library,
+  `Alt+s` opens settings, `Alt+e` toggles the extension picker,
+  `Alt+Shift+e` opens the Add-ons Manager, `Alt+i` toggles
+  Dark Reader's global dark mode, `Alt+h` toggles History, `Alt+Shift+h` opens the History Library,
   `Alt+b` toggles Bookmarks, `Alt+Shift+d` opens Downloads, and `Alt+c` edits
-  the Glide config. In normal mode, `x` closes a tab, `X` reopens it, `J` / `K`
-  switch tabs, `H` / `L` navigate back and forward, and `r` / `R` reload. Pressing
+  the Glide config. In normal mode, `x` closes an unpinned tab or unloads a
+  pinned tab and dims it, then switches to an unpinned tab if available or
+  Glide's new-tab page otherwise. `X` reopens the last closed tab, `J` / `K` switch tabs,
+  `H` / `L` navigate back and forward, and `r` / `R` reload. Pressing
   Alt alone no longer reveals Firefox's menu bar. In the command panel, `Ctrl+j`
   / `Ctrl+k` move through suggestions. Glide's project documents it as alpha.
   Bootstrap removes the Zen package but preserves its profile data as a rollback
@@ -241,6 +248,9 @@ driver. The user config is `~/.config/glide/glide.ts`; its stylesheet is
 run `:config_reload` or restart Glide to apply changes. See Glide's
 [configuration guide](https://glide-browser.app/config) and
 [keymap reference](https://glide-browser.app/keys).
+The in-memory HTTP cache is capped at 32 MiB; the 512 MiB disk cache,
+hardware acceleration, and tab unloading under system memory pressure stay
+enabled to keep browsing responsive.
 
 After checking that `/boot/efi` is mounted, configure the login session and
 GRUB, then run the read-only preflight and reboot:
