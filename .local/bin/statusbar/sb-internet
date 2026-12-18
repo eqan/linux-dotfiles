@@ -3,8 +3,8 @@
 . "$(dirname "$0")/icons"
 
 case $BLOCK_BUTTON in
-	1) setsid -f "${TERMINAL:-st}" -e nmtui ;;
-	3) notify-send 'Network' 'Left click opens the network menu.' ;;
+	1) setsid -f "${TERMINAL:-st}" -e wlctl ;;
+	3) notify-send 'Network' 'Left click opens wlctl; use j/k to navigate.' ;;
 	6) setsid -f "${TERMINAL:-st}" -e "${EDITOR:-nvim}" "$0" ;;
 esac
 

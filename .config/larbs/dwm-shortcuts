@@ -25,7 +25,7 @@ Mod+Shift+r / XF86TaskPane	System	Open system monitor
 Mod+n	Notes	Open Vimwiki in Neovim
 Mod+Shift+n	News	Open Newsboat
 Mod+m	Music	Open ncmpcpp
-Mod+Shift+w	Network	Open NetworkManager text menu
+Mod+Shift+w	Network	Open wlctl (Vim-keyed NetworkManager TUI)
 Mod+f	Windows	Toggle focused window fullscreen
 Mod+Shift+f	Windows	Switch to floating layout
 Mod+Shift+Space	Windows	Toggle floating for the focused window
@@ -119,6 +119,7 @@ MouseWheel on workspace bar	Workspaces	View previous / next workspace
 Mouse2 on root	Windows	Toggle dwm status bar
 Shift+Mouse3 on status bar	Status bar	Open dwmblocks config in Neovim
 Left-click Night light status icon	Display	Choose Night or Off
+Left-click network status icon	Network	Open wlctl; use j/k to navigate
 Click a status icon	Status bar	Run that widget’s click action
 Mod+Mouse2	Gaps	Restore default gaps
 Mod+Mouse3	Mouse	Drag focused window to resize it

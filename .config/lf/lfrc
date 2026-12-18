@@ -19,6 +19,25 @@ cmd open ${{
 	esac
 }}
 
+# Open selected files in independent windows, outside dwm's terminal-swallow
+# relationship. st sends Ctrl+Enter as Alt+O; Enter stays unchanged.
+cmd open-separate &{{
+	set -f
+	IFS="$(printf '\n\t')"
+	for file in $fx; do
+		[ -e "$file" ] || continue
+		mime=$(file --dereference --brief --mime-type -- "$file" 2>/dev/null)
+		case "$mime" in
+		application/pdf) setsid -f zathura -- "$file" >/dev/null 2>&1 ;;
+		image/*) setsid -f nsxiv -- "$file" >/dev/null 2>&1 ;;
+		video/*|audio/*) setsid -f mpv -- "$file" >/dev/null 2>&1 ;;
+		text/*) setsid -f "${TERMINAL:-st}" -e "${EDITOR:-nvim}" -- "$file" >/dev/null 2>&1 ;;
+		*) setsid -f "${OPENER:-xdg-open}" "$file" >/dev/null 2>&1 ;;
+		esac
+	done
+}}
+map <a-o> open-separate
+
 # Edit files in Neovim even when lf was started without $EDITOR in its environment.
 map e $nvim "$f"
 

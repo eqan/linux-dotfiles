@@ -87,7 +87,7 @@ fi
 
 # Desktop applications with no suitable official repository packages.
 yay -S --needed \
-	abook anydesk-bin gotop-bin htop-vim mutt-wizard simple-mtpfs \
+	abook anydesk-bin gotop-bin htop-vim mutt-wizard simple-mtpfs wlctl-bin \
 	zsh-fast-syntax-highlighting-git
 
 if [ "$init_mode" = openrc ]; then
