@@ -42,25 +42,36 @@ See the [representative application screenshots](docs/screenshots/README.md). Th
   toolbar icons, window controls, and the new-tab pencil, brightens
   browser-control icons in dark mode, and lets the address/search bar take the
   remaining toolbar width. Click an extension action in the unified Extensions
-  menu to open its native popup over the current page. `Alt+e` opens a fuzzy
-  list of installed extensions for settings or the Add-ons Manager;
-  `Alt+Shift+e` opens the full Add-ons Manager.
+  menu to open its native popup over the current page. `Alt+e` opens a text-based
+  fuzzy picker for extension settings; use `Ctrl+j` / `Ctrl+k` to move and Enter
+  to select. `Alt+Shift+e` opens this
+  attached Extensions menu and focuses its first row. Use `j` / `k` or Up/Down
+  to move between extensions, Enter to open the selected action, and Tab to
+  reach its three-dot menu. `Alt+Ctrl+e` opens the full Add-ons Manager.
   Glide starts on its default `about:newtab` page; restored pinned tabs
   stay unloaded until selected. `Alt+j` / `Alt+k` switch
   tabs, `Alt+1`–`Alt+8` select tabs by position, `Alt+9` selects the last tab,
+  and `Ctrl+Tab` cycles through tabs in most-recently-used order. `Alt+p`
+  pins or unpins the current tab.
   `o` opens the current address/search bar, `/` opens find-in-page,
   `n` / `N` move to the next/previous match, `O` and `t` open a new tab, and `T`
-  searches open tabs. In normal mode, `f` displays page link hints without
+  searches open tabs. `j` / `k`, `gg` / `G`, and `Ctrl+d` / `Ctrl+u` scroll
+  the page or active dialog smoothly; holding `j` / `k` builds scroll speed.
+  Glide defers to a site's native smooth scrolling when the active scroll area
+  already enables it.
+  In normal mode, `f` displays page link hints without
   auto-selecting a lone hint; `f` is excluded from hint labels, so pressing it
   accidentally again cannot activate a page element. Type another hint label
   to activate an element, or press `Esc` to dismiss hints. `F` retains
   new-tab link hints.
-  `Alt+s` opens settings, `Alt+e` toggles the extension picker,
-  `Alt+Shift+e` opens the Add-ons Manager, `Alt+i` toggles
-  Dark Reader's global dark mode, `Alt+h` toggles History, `Alt+Shift+h` opens the History Library,
+  `Alt+s` opens settings, `Alt+e` opens the extension picker,
+  `Alt+Shift+e` opens the attached Extensions menu,
+  `Alt+Ctrl+e` opens the Add-ons Manager,
+  `Alt+h` toggles History, `Alt+Shift+h` opens the History Library,
   `Alt+b` toggles Bookmarks, `Alt+Shift+d` opens Downloads, and `Alt+c` edits
-  the Glide config. In normal mode, `x` closes an unpinned tab or unloads a
-  pinned tab and dims it, then switches to an unpinned tab if available or
+  the Glide config. In normal mode, `x` or `Ctrl+w` closes an unpinned tab
+  or unloads and dims a pinned tab. `Ctrl+w` also works in insert and visual
+  modes. The active tab switches to an unpinned tab if available or
   Glide's new-tab page otherwise. `X` reopens the last closed tab, `J` / `K` switch tabs,
   `H` / `L` navigate back and forward, and `r` / `R` reload. Pressing
   Alt alone no longer reveals Firefox's menu bar. In the command panel, `Ctrl+j`
@@ -101,8 +112,9 @@ See the [representative application screenshots](docs/screenshots/README.md). Th
   Brightness is read from the
   kernel backlight device. Fn+Home and Fn+End adjust brightness through
   systemd-logind on systemd, or the validated root backlight helper on OpenRC.
-  Volume controls cap the sink at 100%. Several blocks have
-  click actions. The timezone detector runs once when NetworkManager reports
+  Volume controls cap the sink at 100%. Left-click the internet/Wi-Fi status
+  block to open `wlctl` (`j`/`k` navigate); other blocks also have click
+  actions. The timezone detector runs once when NetworkManager reports
   full internet access, using the public IP's timezone from ipapi.co, with
   ipwho.is as a rate-limit fallback. Bootstrap uses Europe/Paris as a fallback;
   a VPN may resolve to its exit location instead of the laptop's physical
@@ -526,6 +538,7 @@ console; the Menu key is another Super key.
 | `Super+f` | Toggle fullscreen |
 | `Super+q` | Close the focused window |
 | `Super+Shift+q` | Open the system action menu, including shutdown and reboot |
+| `Super+Shift+w` | Open `wlctl`, the Vim-keyed NetworkManager TUI (`j`/`k` to move) |
 | `Ctrl+Shift+h` | Open or hide clipboard history |
 | `Super+Ctrl+b` | Open the Bluetooth menu |
 | `Super+Ctrl+Shift+b` | Show Bluetooth connection status |
