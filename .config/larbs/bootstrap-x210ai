@@ -51,16 +51,17 @@ sudo pacman -Syu --needed --noconfirm \
 	libx11 libxft libxinerama libxfixes libxrender libxext libxrandr libxcb \
 	xcb-util xcb-util-renderutil xcb-util-wm \
 	freetype2 fontconfig harfbuzz pkgconf gtk3 sqlite gmime3 libutf8proc \
-	dunst unclutter xwallpaper xcape xclip xdotool \
+	dunst unclutter xwallpaper xclip xdotool \
 	maim nsxiv slop tesseract tesseract-data-eng arandr bc psmisc \
-	htop fastfetch screenkey slock pulsemixer shellcheck \
+	fastfetch screenkey slock pulsemixer shellcheck calcurse gnome-keyring \
 	mpv yt-dlp ytfzf ffmpeg ffmpegthumbnailer chafa bat poppler ueberzugpp v4l-utils \
 	intel-media-driver libva-utils libjpeg-turbo \
 	pipewire pipewire-pulse pipewire-audio wireplumber libnotify \
 	xdg-desktop-portal xdg-desktop-portal-gtk xdg-utils lf \
 	terminus-font adwaita-fonts noto-fonts ttf-roboto ttf-roboto-mono otf-font-awesome \
 	zsh zsh-autosuggestions zsh-completions \
-	rust-analyzer tectonic groff lowdown chromium nodejs npm zathura zathura-pdf-mupdf \
+	rust-analyzer clang typescript-language-server python-lsp-server python-pyflakes python-pycodestyle \
+	tectonic groff lowdown chromium nodejs npm zathura zathura-pdf-mupdf \
 	gnupg isync lynx msmtp neomutt pass urlview translate-shell ghostscript \
 	oxipng pngquant jpegoptim qpdf \
 	mpd mpc ncmpcpp newsboat socat transmission-cli \
@@ -86,7 +87,8 @@ fi
 
 # Desktop applications with no suitable official repository packages.
 yay -S --needed \
-	abook anydesk-bin mutt-wizard simple-mtpfs
+	abook anydesk-bin gotop-bin htop-vim mutt-wizard simple-mtpfs \
+	zsh-fast-syntax-highlighting-git
 
 if [ "$init_mode" = openrc ]; then
 	# The AUR binary links libsystemd; build this small backend against
@@ -218,7 +220,7 @@ for helper in \
 	larbs-service \
 	camview camview-box clipboard-copy clipboard-images \
 	displayselect dmenurecord dmenuunicode lfub mounter nightlight \
-	pauseallmpv remapd remaps ros2box setbg shortcuts-edit shortcuts-menu \
+	pauseallmpv remaps ros2box setbg shortcuts-edit shortcuts-menu \
 	shutdown sysact td-toggle topdf torwrap unmounter glide glide-browser-optimized \
 	statusbar/sb-battery statusbar/sb-bluetooth statusbar/sb-brightness \
 	statusbar/sb-camera statusbar/sb-clipboard statusbar/sb-clock \

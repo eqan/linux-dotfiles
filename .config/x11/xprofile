@@ -9,6 +9,13 @@ xrandr --dpi 186
 
 # Load the LARBS X resources (including Xft DPI) before starting dwm.
 xrdb -merge "${XDG_CONFIG_HOME:-$HOME/.config}/x11/xresources"
+# Swap Escape and Caps Lock in X; keep the Menu key mapped to Super_R.
+setxkbmap -option "" \
+	-option terminate:ctrl_alt_bksp \
+	-option caps:swapescape \
+	-option altwin:menu_win
+# Preserve the existing X11 key-repeat timing without running a remap daemon.
+xset r rate 300 50
 # Prefer the user-built suckless programs and desktop helpers. Status modules
 # live in their own directory, so dwmblocks must be able to resolve `sb-*`.
 export PATH="$HOME/.local/bin/statusbar:$HOME/.local/bin:$PATH"
@@ -32,7 +39,7 @@ setbg &			# set the background with the `setbg` script
 # (gray-screen/X-session crashes). Keep the session uncomposited for stability.
 # PipeWire is started by the systemd user units on Arch/systemd and by the
 # OpenRC X-session wrapper on OpenRC. Do not start a second copy here.
-autostart="dunst unclutter remapd"
+autostart="dunst unclutter"
 
 for program in $autostart; do
 	pidof -sx "$program" || "$program" &

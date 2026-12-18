@@ -7,7 +7,9 @@ python3 - "$HOME/.codex/config.toml" \
 	"$HOME/.grok/config.toml" \
 	"$HOME/.cursor/cli-config.json" \
 	"${XDG_CONFIG_HOME:-$HOME/.config}/cursor/cli-config.json" \
-	"$HOME/.claude/settings.json" <<'PY'
+	"$HOME/.claude/settings.json" \
+	"$HOME/.gemini/settings.json" \
+	"$HOME/.aider.conf.yml" <<'PY'
 import json
 import os
 import re
@@ -134,5 +136,38 @@ document["editorMode"] = "vim"
 document.setdefault("env", {})["DISABLE_UPDATES"] = "1"
 atomic_write(claude_path, json.dumps(document, indent=2, ensure_ascii=False) + "\n", mode)
 
-print("Configured Vim input for Codex, Grok Build, Claude Code, and Cursor-compatible agent CLIs.")
+gemini_path = Path(sys.argv[6])
+gemini_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+if gemini_path.exists():
+	document = json.loads(gemini_path.read_text(encoding="utf-8"))
+	mode = stat.S_IMODE(gemini_path.stat().st_mode)
+else:
+	document = {}
+	mode = 0o600
+document.setdefault("general", {})["vimMode"] = True
+atomic_write(gemini_path, json.dumps(document, indent=2, ensure_ascii=False) + "\n", mode)
+
+aider_path = Path(sys.argv[7])
+aider_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+if aider_path.exists():
+	lines = aider_path.read_text(encoding="utf-8").splitlines(keepends=True)
+	mode = stat.S_IMODE(aider_path.stat().st_mode)
+else:
+	lines = []
+	mode = 0o600
+aider_option = next((i for i, line in enumerate(lines) if re.match(r"^vim\s*:", line)), None)
+if aider_option is None:
+	if lines and lines[-1].strip():
+		lines.append("\n")
+	lines.append("vim: true\n")
+else:
+	line = lines[aider_option]
+	ending = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
+	body = line.rstrip("\r\n")
+	before_comment, marker, comment = body.partition("#")
+	prefix = before_comment.split(":", 1)[0]
+	lines[aider_option] = f"{prefix}: true" + (f" #{comment.lstrip()}" if marker else "") + ending
+atomic_write(aider_path, "".join(lines), mode)
+
+print("Configured Vim input for Claude Code, Codex, Cursor Agent, Grok Build, Gemini CLI, and Aider.")
 PY

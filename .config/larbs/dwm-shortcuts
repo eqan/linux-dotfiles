@@ -8,7 +8,7 @@ Mod+F2	Media	Search YouTube with dmenu and play the selected result in mpv
 Mod+Shift+F2	Weather	Open the recent RainViewer precipitation radar in mpv
 Mod+g	Notes	Open the Glues notebook in st
 Super	Keyboard	Mod means the Super / Windows key
-CapsLock tap / hold	Keyboard	Tap sends Escape; hold acts as Super
+Escape / CapsLock	Keyboard	Swapped in X and the text console
 Menu key	Keyboard	Acts as an alternate Super key
 Mod+grave	Text	Open emoji picker and copy selected emoji to clipboard
 Mod+Insert	Text	Choose a saved text snippet to type
@@ -98,7 +98,7 @@ Mod+F10	Drives	Unmount a drive
 Mod+F11	Camera	Open Insta360 Link 2C 4K viewer
 Mod+Shift+F11	Display	Toggle night mode / blue light filter
 Mod+Shift+b	Windows	Toggle dwm status bar
-Mod+F12	Keyboard	Reload keyboard mappings
+Mod+F12	Keyboard	Reapply Escape/Caps Lock swap and Menu key mapping
 Mod+Shift+c	Camera	Toggle floating camera preview
 Mod+Shift+s	Screenshots	Choose and capture screen area
 Print	Screenshots	Capture full screen to a PNG file
@@ -163,7 +163,8 @@ Alt+c (Neovim)	Neovim	Compile the current file
 Ctrl+s (Neovim)	Neovim	Save the current buffer
 Ctrl+Backslash then Ctrl+n (Neovim)	Neovim	Leave terminal input mode
 Ctrl+h / Ctrl+j / Ctrl+k / Ctrl+l (Neovim)	Neovim	Move between splits
-Alt+l then r / a / d (Neovim)	Neovim	Rename symbol / code action / diagnostic (Rust LSP)
+Alt+l then r / a / d (Neovim)	Neovim	Rename symbol / code action / diagnostic (LSP)
+Ctrl+j / Ctrl+k (Neovim Insert mode)	Neovim	Move through completion suggestions; Ctrl+y accepts the selected suggestion
 Alt+v (Neovim)	Neovim	Open the Vimwiki index
 h / j / k / l (Zathura)	PDF viewer	Navigate pages and scroll
 s / a (Zathura)	PDF viewer	Fit page width / fit whole page

@@ -50,10 +50,8 @@ This system is a web of small, modifiable and replaceable programs that users ca
 .HEADING 2 "General keyboard changes"
 .LI
 .ITEM
-Capslock is a useless key in high quality space.
-It's now remapped.
-If you press it alone, it will function as escape, making vimcraft much more natural,
-but you can also hold it down and it will act as another Windows/super/mod key.
+Escape and Caps Lock are swapped, so Escape provides the Caps Lock function
+and Caps Lock provides Escape for more comfortable vim-style editing.
 .ITEM
 The menu button (usually between the right Alt and Ctrl) is an alternative Super/Mod button.
 This is to make one-handing on laptops easier.
@@ -224,7 +222,7 @@ There are nine tags, active tags are highlighted in the top left.
 .ITEM
 \f(CWMod+F11\fP \(en View webcam
 .ITEM
-\f(CWMod+F12\fP \(en Rerun keyboard mapping scripts if new keyboard is attached
+\f(CWMod+F12\fP \(en Reapply the Escape/Caps Lock swap and Menu key mapping
 .ITEM
 \f(CWMod+`\fP \(en Select an emoji to copy to clipboard
 .ITEM

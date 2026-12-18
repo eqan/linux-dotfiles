@@ -37,18 +37,24 @@ See the [representative application screenshots](docs/screenshots/README.md). Th
   telemetry/recommendations. Glide keeps its system-aware browser theme; the
   custom stylesheet ports Zen's compact tab numbers and dimmed unloaded tabs,
   shows the active Glide mode as a readable theme-matched label with a mode-color
-  accent beside the menu button, hides extension and bookmark toolbar icons, window controls, and the
-  new-tab pencil, brightens browser-control icons in dark mode, and lets the
-  address/search bar take the remaining toolbar width. `Alt+e` opens a fuzzy
-  list of installed extensions; type a name and press Enter to open its options
-  page, popup, or Add-ons details page when it has neither. `Alt+Shift+e` opens
-  the full Add-ons Manager.
+  accent beside the menu button, places one unified Extensions button beside
+  the mode indicator for native extension popups, and hides individual extension and bookmark
+  toolbar icons, window controls, and the new-tab pencil, brightens
+  browser-control icons in dark mode, and lets the address/search bar take the
+  remaining toolbar width. Click an extension action in the unified Extensions
+  menu to open its native popup over the current page. `Alt+e` opens a fuzzy
+  list of installed extensions for settings or the Add-ons Manager;
+  `Alt+Shift+e` opens the full Add-ons Manager.
   Glide starts on its default `about:newtab` page; restored pinned tabs
   stay unloaded until selected. `Alt+j` / `Alt+k` switch
   tabs, `Alt+1`–`Alt+8` select tabs by position, `Alt+9` selects the last tab,
   `o` opens the current address/search bar, `/` opens find-in-page,
-  `n` / `N` move to the next/previous match, `O` and `t` open a new tab, `T`
-  searches open tabs, and `f` / `F` hint links in the current/new tab.
+  `n` / `N` move to the next/previous match, `O` and `t` open a new tab, and `T`
+  searches open tabs. In normal mode, `f` displays page link hints without
+  auto-selecting a lone hint; `f` is excluded from hint labels, so pressing it
+  accidentally again cannot activate a page element. Type another hint label
+  to activate an element, or press `Esc` to dismiss hints. `F` retains
+  new-tab link hints.
   `Alt+s` opens settings, `Alt+e` toggles the extension picker,
   `Alt+Shift+e` opens the Add-ons Manager, `Alt+i` toggles
   Dark Reader's global dark mode, `Alt+h` toggles History, `Alt+Shift+h` opens the History Library,
@@ -498,8 +504,8 @@ files and user dotfiles need their own backup.
 [Luke Smith's LARBS key guide](https://marbs.kuchta.dev/larbs-dwm.pdf#page=4)
 and covers the current dwm, hardware-key, shell, lf, clipboard, Neovim, and
 Zathura shortcuts. Letter case matters: the catalog writes `Shift` explicitly
-when a shortcut requires it. CapsLock sends Escape when tapped and Super when
-held; the Menu key is another Super key.
+when a shortcut requires it. Escape and Caps Lock are swapped in X and the text
+console; the Menu key is another Super key.
 
 | Shortcut | Action |
 | --- | --- |
@@ -663,13 +669,22 @@ documentation.
 
 ## Neovim development setup
 
-Neovim uses its built-in terminal and LSP client, the already-installed
-`lf` sidebar, and the existing Vimagit plugin for Git change review. The
+Neovim uses its built-in terminal, native LSP client and completion menu, the
+already-installed `lf` sidebar, and the existing Vimagit plugin for Git change review. The
 terminal is a plain shell, so run Codex, Claude Code, Aider, or another agent
 from the project directory without adding an agent-specific Neovim plugin.
-Claude Code's Vim input mode is enabled globally through its user settings.
-Rust projects use `rust-analyzer` when installed; built-in completion is
-available with `Ctrl-X Ctrl-O` in Insert mode.
+Bootstrap enables each tool's native Vim input mode globally for Claude Code,
+Codex CLI, Cursor Agent, Grok Build, Gemini CLI, and Aider. Restart any agent
+session that was already running when its settings changed.
+TypeScript and JavaScript use TypeScript Language Server, C and C++ use
+`clangd`, Rust uses `rust-analyzer`, and Python uses one `pylsp` server for
+Jedi completion and Pyflakes/pycodestyle diagnostics. Completion suggestions appear
+while typing; use `Ctrl-j` / `Ctrl-k` to move through them and `Ctrl-y` to
+accept one. `Ctrl-x Ctrl-o` requests completion explicitly. LSP diagnostics
+appear inline and underlined. These servers are registered in
+`~/.config/nvim/lua/larbs/lsp.lua`; only a server matching the current buffer's
+filetype starts, and an idle server stops after its last attached buffer closes.
+Add another server there with its command, filetypes, and project root markers.
 
 Run `stopai` to stop recognized detached coding agents owned by your user.
 It leaves agents attached to a terminal alone, so an active terminal session
@@ -725,9 +740,12 @@ Zathura beside the terminal, for example `topdf --open report.tex`.
 | `Ctrl+Shift+c` | Copy the selected Neovim terminal buffer to the system clipboard |
 | `Alt+o` | Choose terminal output from the selected Neovim terminal with dmenu and copy it |
 | `Ctrl+o` | In Claude Code, invoke `/copy` to copy its latest response |
-| `Alt+l`, then `r` | Rename the symbol under the cursor (Rust LSP) |
-| `Alt+l`, then `a` | Show available code actions (Rust LSP) |
-| `Alt+l`, then `d` | Show the diagnostic under the cursor (Rust LSP) |
+| `Alt+l`, then `r` | Rename the symbol under the cursor through LSP |
+| `Alt+l`, then `a` | Show available LSP code actions |
+| `Alt+l`, then `d` | Show the diagnostic under the cursor |
+| `Ctrl-j` / `Ctrl-k` in Insert mode | Move down/up through completion suggestions when the menu is open |
+| `Ctrl-y` in Insert mode | Accept the selected completion suggestion |
+| `Ctrl-x Ctrl-o` in Insert mode | Request LSP completion explicitly |
 
 `Alt+Shift+v` is reserved by the `st` terminal for clipboard paste; use
 `Alt+Shift+s` to split the terminal panel instead.
@@ -741,7 +759,8 @@ unmodified file refresh automatically.
 
 The terminal job stays alive while its panel is hidden. LF uses its built-in
 selection output, and multi-selected files are added to Neovim's argument
-The bootstrap installs Neovim, ShellCheck, `rust-analyzer`, Lowdown, groff,
+The bootstrap installs Neovim, ShellCheck, `clangd`, TypeScript Language Server,
+Python LSP Server with its small lint plugins, `rust-analyzer`, Lowdown, groff,
 Tectonic, Zathura, and VimTeX on fresh systems.
 Closing the last regular editor window also stops the LF and shell panel jobs
 and exits Neovim, so Git review or a utility panel cannot remain open by itself.
@@ -781,9 +800,14 @@ as `:edit`, `:split`, and `:vsplit`.
 | Normal and Insert | `Ctrl-S` | Save the current buffer |
 | Normal | `Alt+p` | Preview by filetype; Markdown and LaTeX rebuild after each save |
 | Normal | `Alt+v` | Open the Vimwiki index |
-| Normal | `Alt+l`, then `r` | Rename the symbol under the cursor through Rust LSP |
-| Normal | `Alt+l`, then `a` | Show available Rust LSP code actions |
+| Normal | `Alt+l`, then `r` | Rename the symbol under the cursor through LSP |
+| Normal | `Alt+l`, then `a` | Show available LSP code actions |
 | Normal | `Alt+l`, then `d` | Show the diagnostic under the cursor |
+| Normal | `K` | Show documentation for the symbol under the cursor |
+| Normal | `gd` / `gr` | Go to definition / find references through LSP |
+| Insert | `Ctrl-j` / `Ctrl-k` | Move down/up through completion suggestions when the menu is open |
+| Insert | `Ctrl-y` | Accept the selected completion suggestion |
+| Insert | `Ctrl-x Ctrl-o` | Request LSP completion explicitly |
 | Normal | `Ctrl-h/j/k/l` | Move to an adjacent Neovim split |
 | Terminal | `Ctrl+h/l` | Move left/right between Neovim panes |
 | Terminal | `Ctrl+j` / `Ctrl+k` | Cycle to the next / previous terminal session |
@@ -914,8 +938,8 @@ buffer. `ZZ` saves the body and returns to NeoMutt, where `y` sends the message;
 after saving.
 Saving dwmblocks configuration rebuilds and restarts dwmblocks. Saving
 `bm-files` or `bm-dirs` regenerates the related shortcut files. `Alt+l`, then
-`r`/`a`/`d` provide Rust LSP rename, code actions, and diagnostics when
-`rust-analyzer` is installed.
+`r`/`a`/`d` provide LSP rename, code actions, and diagnostics for supported
+languages when their language servers are installed.
 
 ## Rebuilding after changes
 

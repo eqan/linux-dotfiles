@@ -1117,7 +1117,7 @@ local function quit_after_last_main_window_closed()
 end
 
 function M.setup()
-	vim.opt.completeopt = { "menu", "menuone", "noselect" }
+	vim.opt.completeopt = { "menuone", "noselect", "popup" }
 	vim.opt.updatetime = 300
 	vim.opt.signcolumn = "yes"
 	vim.keymap.set("n", "<C-s>", "<cmd>update<cr>", { desc = "Save current file" })
@@ -1230,25 +1230,7 @@ function M.setup()
 		end,
 	})
 
-	local lsp_group = vim.api.nvim_create_augroup("larbs_nvim_lsp", { clear = true })
-	vim.api.nvim_create_autocmd("LspAttach", {
-		group = lsp_group,
-		callback = function(event)
-			local opts = { buffer = event.buf, silent = true }
-			vim.keymap.set("n", "<M-l>r", vim.lsp.buf.rename, vim.tbl_extend("force", opts, { desc = "Rename symbol" }))
-			vim.keymap.set("n", "<M-l>a", vim.lsp.buf.code_action, vim.tbl_extend("force", opts, { desc = "Code action" }))
-			vim.keymap.set("n", "<M-l>d", vim.diagnostic.open_float, vim.tbl_extend("force", opts, { desc = "Show diagnostic" }))
-		end,
-	})
-
-	if vim.fn.executable("rust-analyzer") == 1 then
-		vim.lsp.config("rust_analyzer", {
-			cmd = { "rust-analyzer" },
-			filetypes = { "rust" },
-			root_markers = { { "Cargo.toml", "rust-project.json" }, ".git" },
-		})
-		vim.lsp.enable("rust_analyzer")
-	end
+	require("larbs.lsp").setup()
 end
 
 return M

@@ -147,6 +147,14 @@ glide.keymaps.set("normal", "o", async () => {
   await glide.keys.send("<C-l>", { skip_mappings: true });
 }, { description: "Open address/search bar in this tab" });
 
+// Keep `f` as the hint opener, but never treat an accidental second `f` as a
+// hint label. Require a typed label to choose a page element.
+glide.o.hint_chars = "hjklasdgyuiopqwertnmzxcvb";
+glide.o.hint_size = "13px";
+glide.keymaps.set("normal", "f", () => {
+  glide.hints.show({ auto_activate: false });
+}, { description: "Show page hints without auto-selecting" });
+
 glide.keymaps.set("normal", "/", async () => {
   await glide.findbar.open();
 }, { description: "Find text in the current page" });
@@ -271,6 +279,25 @@ glide.keymaps.set(switchModes, "<A-c>", "config_edit", {
 glide.keymaps.set("normal", "x", async () => {
   const tab = await glide.tabs.active();
   if (!tab.pinned) {
+    const tabs = await browser.tabs.query({ currentWindow: true });
+    const unpinnedTabs = tabs.filter((candidate) => !candidate.pinned);
+    if (unpinnedTabs.length === 1) {
+      const newTab = await browser.tabs.create({
+        active: true,
+        url: glide.o.newtab_url,
+      });
+      try {
+        await browser.tabs.remove(tab.id);
+      } catch (error) {
+        if (newTab.id !== undefined) {
+          await browser.tabs.remove(newTab.id);
+        }
+        await browser.tabs.update(tab.id, { active: true });
+        console.warn("Could not close the last unpinned tab", error);
+      }
+      return;
+    }
+
     await glide.excmds.execute("tab_close");
     return;
   }

@@ -184,3 +184,27 @@
   filter: grayscale(1);
   opacity: 0.5;
 }
+
+/* Gruvbox-styled hint badges: larger, clearer, and consistent with the theme. */
+:root {
+  --glide-hint-color: #fbf1c7 !important;
+  --glide-hint-border: solid 1px #d79921 !important;
+  --glide-hint-background: linear-gradient(145deg, #3c3836 0%, #282828 100%) !important;
+}
+
+div.glide-hints-container div.glide-internal-hint-marker {
+  padding: 3px 6px 4px !important;
+  border-radius: 5px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(251, 241, 199, 0.28) !important;
+}
+
+div.glide-internal-hint-marker span {
+  color: #fbf1c7 !important;
+  font-family: "Roboto Mono", monospace !important;
+  font-weight: 700 !important;
+  text-shadow: none !important;
+}
+
+div.glide-internal-hint-marker span.glide-matching-character {
+  color: #fabd2f !important;
+}
