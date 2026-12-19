@@ -65,7 +65,8 @@ Glide's new-tab page otherwise. `X` reopens the last closed tab, `J` / `K` switc
 `Esc` clears Glide notices. Downloads uses Firefox's native progress, with
 blue success and red warning accents from its native download states.
 The search field leaves room for the page action and Downloads control. Alt alone no longer reveals
-Firefox's menu bar. In the command panel, `Ctrl+j`
-/ `Ctrl+k` move through suggestions. Glide's project documents it as alpha.
+Firefox's menu bar. When the address-bar suggestions are open, `Ctrl+j` /
+`Ctrl+k` move down/up through them. The command panel uses the same keys to
+move through its suggestions. Glide's project documents it as alpha.
 Bootstrap removes the Zen package but preserves its profile data as a rollback
 copy; Glide replaces Zen as the active browser.

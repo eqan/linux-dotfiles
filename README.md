@@ -5,15 +5,21 @@ around X11, dwm, st, dmenu, and dwmblocks. It includes a keyboard-driven Glide
 browser, a Neovim development setup, native desktop helpers, and bootstrap and
 recovery tools.
 
+## Desktop view
+
+<img src="docs/screenshots/desktop-view.png" alt="X210Ai desktop with dwm status bar and wallpaper" width="100%">
+
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/glide-browser.png" alt="Glide displaying a local demo page" width="32%">
-  <img src="docs/screenshots/neovim-fzf.png" alt="Neovim with the fzf file picker open" width="32%">
-  <img src="docs/screenshots/dmenu.png" alt="dmenu launcher with generic demo entries" width="32%">
+  <a href="https://github.com/user-attachments/assets/1c595afd-ae9b-4057-8c69-4203d0d2326a"><img src="https://github.com/user-attachments/assets/1c595afd-ae9b-4057-8c69-4203d0d2326a" alt="Previously uploaded desktop screenshot" width="24%"></a>
+  <img src="docs/screenshots/glide-browser.png" alt="Glide displaying a local demo page" width="24%">
+  <img src="docs/screenshots/neovim-fzf.png" alt="Neovim with the fzf file picker open" width="24%">
+  <img src="docs/screenshots/dmenu.png" alt="dmenu launcher with generic demo entries" width="24%">
 </p>
 
-These screenshots use synthetic demo content. See the [screenshot notes](docs/screenshots/README.md).
+The desktop view is the user-provided capture; the application examples use
+synthetic demo content. See the [screenshot notes](docs/screenshots/README.md).
 
 ## Highlights
 
