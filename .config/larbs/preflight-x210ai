@@ -75,6 +75,7 @@ check 'France-prioritized pacman mirror helper is installed' sh -c 'command -v r
 check 'yay uses the official AUR RPC and Git endpoints' sh -c 'yay -P -g 2>/dev/null | grep -Fq "\"aururl\": \"https://aur.archlinux.org\"" && yay -P -g 2>/dev/null | grep -Fq "\"aurrpcurl\": \"https://aur.archlinux.org/rpc?\""'
 check 'desktop applications used by dwm are installed' pacman -Q anydesk-bin abook simple-mtpfs mutt-wizard newsboat calcurse gotop-bin htop-vim
 check 'GNOME Secret Service provider is installed' pacman -Q gnome-keyring
+check 'GPG uses the masked dmenu pinentry' sh -c 'pacman -Q pinentry-dmenu >/dev/null && grep -Fxq "pinentry-program /usr/bin/pinentry-dmenu" "$HOME/.gnupg/gpg-agent.conf" && grep -Fxq "asterisk = \"*\";" "$HOME/.gnupg/pinentry-dmenu.conf"'
 check 'interactive Zsh syntax highlighting plugin is installed' pacman -Q zsh-fast-syntax-highlighting-git
 check 'Glide browser is installed in the user-local versioned directory' test -x "$HOME/.local/opt/glide-browser/0.1.67a/glide"
 check 'Glide launchers and custom configuration are installed' sh -c 'test -x "$HOME/.local/bin/glide" && test -x "$HOME/.local/bin/glide-browser-optimized" && test -r "$HOME/.config/glide/glide.ts" && test -r "$HOME/.config/glide/zen-theme.css"'
@@ -153,6 +154,7 @@ check 'camera box has its floating toggle shortcut' sh -c 'test -x "$HOME/.local
 check 'PipeWire audio stack is installed' sh -c 'pacman -Q pipewire pipewire-pulse pipewire-audio wireplumber >/dev/null 2>&1'
 check 'AnyDesk service is disabled at startup' sh -c '! "$HOME/.local/bin/larbs-service" is-enabled anydesk.service'
 check 'Escape and Caps Lock are swapped in the X session' grep -Fq 'caps:swapescape' "$HOME/.config/x11/xprofile"
+check 'keyboard layout picker preserves the Escape/Caps Lock swap' grep -Fq 'caps:swapescape' "$HOME/.local/bin/statusbar/sb-kbselect"
 check 'Caps Lock is not remapped to Super in the X session' sh -c '! grep -Eq "caps:super|xcape|remapd" "$HOME/.config/x11/xprofile"'
 check 'Mod+F12 reapplies the Escape/Caps Lock swap' grep -Fq 'caps:swapescape' "$HOME/.local/bin/remaps"
 check 'keyboard remaps do not assign Caps Lock to Super' sh -c '! grep -Eq "caps:super|xcape" "$HOME/.local/bin/remaps"'

@@ -15,7 +15,8 @@ Mod+Insert	Text	Choose a saved text snippet to type
 Mod+Return / Mod+x / XF86DOS	Terminal	Open st terminal
 Mod+s / Mod+d / Mod+Ctrl+s	Apps	Search and launch applications
 Mod+Shift+d	Apps	Open password manager menu
-Mod+w / Mod+b / XF86WWW	Browser	Open Glide Browser
+Mod+b / XF86WWW	Browser	Open Glide Browser
+Mod+w	Network	Open wlctl (Vim-keyed NetworkManager TUI)
 Mod+Ctrl+b	Bluetooth	Open Bluetooth device menu
 Mod+Ctrl+Shift+b	Bluetooth	Show Bluetooth and audio status
 Mod+e / XF86Mail	Email	Open NeoMutt
@@ -25,7 +26,6 @@ Mod+Shift+r / XF86TaskPane	System	Open system monitor
 Mod+n	Notes	Open Vimwiki in Neovim
 Mod+Shift+n	News	Open Newsboat
 Mod+m	Music	Open ncmpcpp
-Mod+Shift+w	Network	Open wlctl (Vim-keyed NetworkManager TUI)
 Mod+f	Windows	Toggle focused window fullscreen
 Mod+Shift+f	Windows	Switch to floating layout
 Mod+Shift+Space	Windows	Toggle floating for the focused window

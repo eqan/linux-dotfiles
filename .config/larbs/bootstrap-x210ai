@@ -87,8 +87,13 @@ fi
 
 # Desktop applications with no suitable official repository packages.
 yay -S --needed \
-	abook anydesk-bin gotop-bin htop-vim mutt-wizard simple-mtpfs wlctl-bin \
+	abook anydesk-bin gotop-bin htop-vim mutt-wizard pinentry-dmenu simple-mtpfs wlctl-bin \
 	zsh-fast-syntax-highlighting-git
+
+# Use masked dmenu-style prompts for GPG without changing the regular terminal sudo prompt.
+install -Dm600 "$HOME/.config/gnupg/gpg-agent.conf" "$HOME/.gnupg/gpg-agent.conf"
+install -Dm600 "$HOME/.config/gnupg/pinentry-dmenu.conf" "$HOME/.gnupg/pinentry-dmenu.conf"
+gpgconf --reload gpg-agent
 
 if [ "$init_mode" = openrc ]; then
 	# The AUR binary links libsystemd; build this small backend against
@@ -224,7 +229,7 @@ for helper in \
 	shutdown sysact td-toggle topdf torwrap unmounter glide glide-browser-optimized \
 	statusbar/sb-battery statusbar/sb-bluetooth statusbar/sb-brightness \
 	statusbar/sb-camera statusbar/sb-clipboard statusbar/sb-clock \
-	statusbar/sb-cpu statusbar/sb-internet statusbar/sb-memory statusbar/sb-weather \
+	statusbar/sb-cpu statusbar/sb-internet statusbar/sb-kbselect statusbar/sb-memory statusbar/sb-weather \
 	statusbar/sb-nightlight statusbar/sb-volume weather-location weather-map-base weather-radar; do
 	[ -x "$HOME/.local/bin/$helper" ] || {
 		echo "Missing executable helper: $HOME/.local/bin/$helper" >&2

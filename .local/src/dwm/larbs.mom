@@ -160,9 +160,9 @@ To type capital letters, hold down the \f(CWShift\fP key\(emthat might sound lik
 .ITEM
 \f(CWMod+m\fP \(en ncmpcpp (music player)
 .ITEM
-\f(CWMod+w\fP \(en Web browser (LibreWolf by default)
+\f(CWMod+b\fP \(en Web browser (Glide Browser)
 .ITEM
-\f(CWMod+W\fP \(en wlctl (Vim-keyed NetworkManager TUI)
+\f(CWMod+w\fP \(en wlctl (Vim-keyed NetworkManager TUI)
 .ITEM
 \f(CWMod+n\fP \(en vimwiki (for notes)
 .ITEM

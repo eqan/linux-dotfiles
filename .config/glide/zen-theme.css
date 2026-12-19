@@ -19,7 +19,7 @@
 }
 
 /* Keep the browser toolbar focused on navigation and the address/search bar. */
-#nav-bar-customization-target > toolbarbutton:not(#sidebar-button):not(#back-button):not(#forward-button):not(#reload-button):not(#stop-button):not(#PanelUI-menu-button):not(#unified-extensions-button):not(#glide-toolbar-mode-button),
+#nav-bar-customization-target > toolbarbutton:not(#sidebar-button):not(#back-button):not(#forward-button):not(#reload-button):not(#stop-button):not(#PanelUI-menu-button):not(#downloads-button):not(#unified-extensions-button):not(#glide-toolbar-mode-button),
 #nav-bar-customization-target > toolbaritem:not(#stop-reload-button):not(#urlbar-container),
 #star-button-box,
 #star-button,
@@ -80,6 +80,98 @@
   padding: 0 !important;
 }
 
+/* Keep Firefox's native Downloads control and position. */
+#downloads-button {
+  display: -moz-box !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  box-sizing: border-box !important;
+  position: absolute !important;
+  inset-inline-end: 112px !important;
+  inset-block-start: 50% !important;
+  transform: translateY(-50%) !important;
+  z-index: 2 !important;
+  flex: none !important;
+  width: 28px !important;
+  min-width: 28px !important;
+  max-width: 28px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+}
+
+/* Color the native download arrow for the latest result. */
+#downloads-button[attention="success"] {
+  --toolbarbutton-icon-fill-attention: #2079ff !important;
+}
+
+#downloads-button[attention="warning"],
+#downloads-button[attention="severe"] {
+  --toolbarbutton-icon-fill-attention: #e34f61 !important;
+}
+
+#downloads-button[attention="success"] > .toolbarbutton-badge-stack > #downloads-indicator-anchor {
+  -moz-context-properties: fill, fill-opacity !important;
+  fill: #2079ff !important;
+  fill-opacity: 1 !important;
+}
+
+#downloads-button[attention="warning"] > .toolbarbutton-badge-stack > #downloads-indicator-anchor,
+#downloads-button[attention="severe"] > .toolbarbutton-badge-stack > #downloads-indicator-anchor {
+  -moz-context-properties: fill, fill-opacity !important;
+  fill: #e34f61 !important;
+  fill-opacity: 1 !important;
+}
+
+#downloads-button[attention="warning"] > .toolbarbutton-badge-stack > .toolbarbutton-badge,
+#downloads-button[attention="severe"] > .toolbarbutton-badge-stack > .toolbarbutton-badge {
+  display: none !important;
+}
+
+/* Keep the Downloads page's keyboard selection calm and make failed rows clear. */
+@-moz-document url("about:downloads") {
+  #downloadsListBox:focus-visible > richlistitem[selected],
+  #downloadsListBox[force-focus-visible]:focus > richlistitem[selected] {
+    outline: 1px solid color-mix(in srgb, #2079ff 78%, white) !important;
+    outline-offset: -2px !important;
+    background-color: color-mix(in srgb, #2079ff 13%, transparent) !important;
+  }
+
+  #downloadsListBox > richlistitem[state="2"] {
+    border-inline-start: 2px solid #ff6474 !important;
+  }
+
+  #downloadsListBox > richlistitem[state="2"] .downloadDetailsNormal {
+    color: var(--text-color-error, #ff7583) !important;
+    opacity: 1 !important;
+  }
+
+  #downloadsListBox:focus-visible > richlistitem[state="2"][selected],
+  #downloadsListBox[force-focus-visible]:focus > richlistitem[state="2"][selected] {
+    outline-color: #ff6474 !important;
+    background-color: color-mix(in srgb, #ff6474 12%, transparent) !important;
+  }
+}
+
+#unified-extensions-button[open],
+#unified-extensions-button[data-glide-keyboard-highlight="true"],
+#downloads-button[open],
+#downloads-button[data-glide-keyboard-highlight="true"] {
+  background-color: color-mix(
+    in srgb,
+    var(--glide-current-mode-color, var(--toolbar-color, currentColor)) 22%,
+    var(--toolbar-bgcolor, transparent)
+  ) !important;
+  border-radius: 6px !important;
+  box-shadow: inset 0 0 0 1px color-mix(
+    in srgb,
+    var(--glide-current-mode-color, var(--toolbar-color, currentColor)) 60%,
+    transparent
+  ) !important;
+}
+
 #unified-extensions-button .toolbarbutton-icon {
   display: -moz-box !important;
   visibility: visible !important;
@@ -127,7 +219,9 @@
   width: 0 !important;
   min-width: 160px !important;
   max-width: none !important;
-  margin-inline-end: 112px !important;
+  /* Reserve the Downloads button's 28px width plus its 112px right offset,
+   * keeping the page-action/transcription area clear of the button. */
+  margin-inline-end: 140px !important;
 }
 
 #urlbar {
@@ -163,13 +257,48 @@
 #tabbrowser-tabs .tabbrowser-tab > .tab-stack > .tab-content::after {
   content: counter(larbs-tab-number);
   position: absolute;
-  inset-block-start: 4px;
-  inset-inline-end: 2px;
-  z-index: 1;
-  color: inherit;
-  font-size: 90%;
-  font-weight: normal;
-  pointer-events: none;
+  inset-block-start: 3px !important;
+  inset-inline-end: 3px !important;
+  z-index: 1 !important;
+  display: flex !important;
+  box-sizing: border-box !important;
+  min-width: 12px !important;
+  height: 12px !important;
+  padding-inline: 2px !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border: 1px solid color-mix(
+    in srgb,
+    var(--toolbar-color, currentColor) 20%,
+    transparent
+  ) !important;
+  border-radius: 4px !important;
+  color: color-mix(in srgb, var(--toolbar-color, currentColor) 72%, transparent) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--toolbar-bgcolor, transparent) 84%,
+    var(--toolbar-color, currentColor) 16%
+  ) !important;
+  font-family: "Roboto Mono", monospace !important;
+  font-size: 8px !important;
+  font-variant-numeric: tabular-nums !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  pointer-events: none !important;
+}
+
+#tabbrowser-tabs .tabbrowser-tab[selected] > .tab-stack > .tab-content::after {
+  border-color: color-mix(
+    in srgb,
+    var(--glide-current-mode-color, var(--toolbar-color, currentColor)) 54%,
+    transparent
+  ) !important;
+  color: var(--toolbar-color, currentColor) !important;
+  background-color: color-mix(
+    in srgb,
+    var(--glide-current-mode-color, var(--toolbar-color, currentColor)) 22%,
+    var(--toolbar-bgcolor, transparent)
+  ) !important;
 }
 
 #tabbrowser-tabs .tabbrowser-tab .tab-close-button {
