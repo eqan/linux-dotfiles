@@ -222,24 +222,6 @@ const extensionsPanelIsOpen = () => {
 };
 
 window.addEventListener("keydown", (event) => {
-  const urlbar = document.getElementById("urlbar");
-  if (
-    event.ctrlKey
-    && !event.altKey
-    && !event.metaKey
-    && !event.shiftKey
-    && (event.key === "j" || event.key === "k")
-    && urlbar?.hasAttribute("open")
-    && event.composedPath().includes(urlbar)
-  ) {
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    void glide.keys.send(event.key === "j" ? "<ArrowDown>" : "<ArrowUp>", {
-      skip_mappings: true,
-    });
-    return;
-  }
-
   if (!extensionsPanelIsOpen() || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key !== "j" && event.key !== "k") return;
 
@@ -984,6 +966,21 @@ glide.keymaps.set("normal", "J", "tab_next", {
 glide.keymaps.set("normal", "K", "tab_prev", {
   description: "Previous tab",
 });
+const moveSuggestionOrSwitchTab = async (direction: "up" | "down") => {
+  if (await glide.ctx.is_editing()) {
+    await glide.keys.send(direction === "down" ? "<ArrowDown>" : "<ArrowUp>", {
+      skip_mappings: true,
+    });
+    return;
+  }
+  await glide.excmds.execute(direction === "down" ? "tab_next" : "tab_prev");
+};
+glide.keymaps.set(["normal", "insert"], "<C-j>", async () => {
+  await moveSuggestionOrSwitchTab("down");
+}, { description: "Next suggestion or tab" });
+glide.keymaps.set(["normal", "insert"], "<C-k>", async () => {
+  await moveSuggestionOrSwitchTab("up");
+}, { description: "Previous suggestion or tab" });
 glide.keymaps.set("normal", "H", "back", {
   description: "Go back",
 });

@@ -100,9 +100,9 @@ Mod+Shift+F11	Display	Toggle night mode / blue light filter
 Mod+Shift+b	Windows	Toggle dwm status bar
 Mod+F12	Keyboard	Reapply Escape/Caps Lock swap and Menu key mapping
 Mod+Shift+c	Camera	Toggle floating camera preview
-Mod+Shift+s	Screenshots	Choose and capture screen area
-Print	Screenshots	Capture full screen to a PNG file
-Shift+Print	Screenshots	Choose screen area to capture
+Mod+Shift+s	Screenshots	Open screenshot actions; saved captures go in ~/screenshot
+Print	Screenshots	Save full-screen capture in ~/screenshot
+Shift+Print	Screenshots	Choose area/window/full screen; saved captures go in ~/screenshot
 Mod+Print	Recording	Open screen recording menu
 Mod+Shift+Print / Mod+Delete	Recording	Stop screen recording
 Mod+ScrollLock	Keyboard	Toggle on-screen key display
