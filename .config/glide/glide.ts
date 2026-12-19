@@ -222,6 +222,24 @@ const extensionsPanelIsOpen = () => {
 };
 
 window.addEventListener("keydown", (event) => {
+  const urlbar = document.getElementById("urlbar");
+  if (
+    event.ctrlKey
+    && !event.altKey
+    && !event.metaKey
+    && !event.shiftKey
+    && (event.key === "j" || event.key === "k")
+    && urlbar?.hasAttribute("open")
+    && event.composedPath().includes(urlbar)
+  ) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    void glide.keys.send(event.key === "j" ? "<ArrowDown>" : "<ArrowUp>", {
+      skip_mappings: true,
+    });
+    return;
+  }
+
   if (!extensionsPanelIsOpen() || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key !== "j" && event.key !== "k") return;
 
