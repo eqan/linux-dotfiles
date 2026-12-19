@@ -7,6 +7,7 @@ static const Block blocks[] = {
 	{"", "sb-bluetooth",  20, 21},
 	{"", "sb-nightlight", 30, 24},
 	{"", "sb-camera",     30, 22},
+	{"", "sb-recording",   1, 26},
 	{"", "sb-cpu",        30, 18},
 	{"", "sb-memory",     30, 14},
 	{"", "sb-battery",    30,  3},

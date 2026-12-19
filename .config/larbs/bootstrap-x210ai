@@ -229,7 +229,7 @@ for helper in \
 	shutdown sysact td-toggle topdf torwrap unmounter glide glide-browser-optimized \
 	statusbar/sb-battery statusbar/sb-bluetooth statusbar/sb-brightness \
 	statusbar/sb-camera statusbar/sb-clipboard statusbar/sb-clock \
-	statusbar/sb-cpu statusbar/sb-internet statusbar/sb-kbselect statusbar/sb-memory statusbar/sb-weather \
+	statusbar/sb-cpu statusbar/sb-internet statusbar/sb-kbselect statusbar/sb-memory statusbar/sb-recording statusbar/sb-weather \
 	statusbar/sb-nightlight statusbar/sb-volume weather-location weather-map-base weather-radar; do
 	[ -x "$HOME/.local/bin/$helper" ] || {
 		echo "Missing executable helper: $HOME/.local/bin/$helper" >&2

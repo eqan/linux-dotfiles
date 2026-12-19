@@ -1,123 +1,217 @@
 #!/bin/sh
 
 # Usage:
-# `$0`: Ask for recording type via dmenu
-# `$0 screencast`: Record both audio and screen
-# `$0 video`: Record only screen
-# `$0 audio`: Record only audio
-# `$0 kill`: Kill existing recording
-#
-# If there is already a running instance, user will be prompted to end it.
+#   dmenurecord       Choose a recording type, or offer to stop the active one
+#   dmenurecord video Record the whole screen
+#   dmenurecord audio Record system audio
+#   dmenurecord kill  Stop the active recording
 
-getdim() { xrandr | grep -oP '(?<=current ).*(?=,)' | tr -d ' ' ;}
+umask 077
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ -w "$XDG_RUNTIME_DIR" ]; then
+	REC_DIR=$XDG_RUNTIME_DIR
+else
+	REC_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/larbs"
+	mkdir -p "$REC_DIR"
+	chmod 700 "$REC_DIR" 2>/dev/null || true
+fi
+REC_STATE=$REC_DIR/larbs-recording.state
+REC_PID_FILE=$REC_DIR/larbs-recording.pid
+REC_PROGRESS=$REC_DIR/larbs-recording.progress
+REC_LOG=$REC_DIR/larbs-recording.log
 
-updateicon() { \
-	echo "$1" > /tmp/recordingicon
-	pkill -RTMIN+9 "${STATUSBAR:-dwmblocks}"
-	}
-
-killrecording() {
-	recpid="$(cat /tmp/recordingpid)"
-	kill -15 "$recpid"
-	rm -f /tmp/recordingpid
-	updateicon ""
-	pkill -RTMIN+9 "${STATUSBAR:-dwmblocks}"
-	}
-
-screencast() { \
-	ffmpeg -y \
-	-f x11grab \
-	-framerate 30 \
-	-s "$(getdim)" \
-	-i "$DISPLAY" \
-	-r 24 \
-	-use_wallclock_as_timestamps 1 \
-	-f alsa -thread_queue_size 1024 -i default \
-	-c:v h264 \
-	-crf 0 -preset ultrafast -c:a aac \
-	"$HOME/screencast-$(date '+%y%m%d-%H%M-%S').mp4" &
-	echo $! > /tmp/recordingpid
-	updateicon "⏺️🎙️"
-	}
-
-video() { ffmpeg \
-	-f x11grab \
-	-framerate 30 \
-	-s "$(getdim)" \
-	-i "$DISPLAY" \
-	-c:v libx264 -qp 0 -r 30 \
-	"$HOME/video-$(date '+%y%m%d-%H%M-%S').mkv" &
-	echo $! > /tmp/recordingpid
-	updateicon "⏺️"
-	}
-
-webcamhidef() { ffmpeg \
-	-f v4l2 \
-	-i /dev/video0 \
-	-video_size 1920x1080 \
-	"$HOME/webcam-$(date '+%y%m%d-%H%M-%S').mkv" &
-	echo $! > /tmp/recordingpid
-	updateicon "🎥"
-	}
-
-webcam() { ffmpeg \
-	-f v4l2 \
-	-i /dev/video0 \
-	-video_size 640x480 \
-	"$HOME/webcam-$(date '+%y%m%d-%H%M-%S').mkv" &
-	echo $! > /tmp/recordingpid
-	updateicon "🎥"
-	}
-
-
-audio() { \
-	ffmpeg \
-	-f alsa -i default \
-	-c:a flac \
-	"$HOME/audio-$(date '+%y%m%d-%H%M-%S').flac" &
-	echo $! > /tmp/recordingpid
-	updateicon "🎙️"
-	}
-
-askrecording() { \
-	choice=$(printf "screencast\\nvideo\\nvideo selected\\naudio\\nwebcam\\nwebcam (hi-def)" | dmenu -i -p "Select recording style:")
-	case "$choice" in
-		screencast) screencast;;
-		audio) audio;;
-		video) video;;
-		*selected) videoselected;;
-		webcam) webcam;;
-		"webcam (hi-def)") webcamhidef;;
-	esac
-	}
-
-asktoend() { \
-	response=$(printf "No\\nYes" | dmenu -i -p "Recording still active. End recording?") &&
-	[ "$response" = "Yes" ] &&  killrecording
-	}
-
-videoselected()
-{
-	slop -f "%x %y %w %h" > /tmp/slop
-	read -r X Y W H < /tmp/slop
-	rm /tmp/slop
-
-	ffmpeg \
-	-f x11grab \
-	-framerate 30 \
-	-video_size "$W"x"$H" \
-	-i :0.0+"$X,$Y" \
-	-c:v libx264 -qp 0 -r 30 \
-	"$HOME/box-$(date '+%y%m%d-%H%M-%S').mkv" &
-	echo $! > /tmp/recordingpid
-	updateicon "⏺️"
+update_block() {
+	pkill -RTMIN+26 "${STATUSBAR:-dwmblocks}" 2>/dev/null || true
 }
 
-case "$1" in
-	screencast) screencast;;
-	audio) audio;;
-	video) video;;
-	*selected) videoselected;;
-	kill) killrecording;;
-	*) ([ -f /tmp/recordingpid ] && asktoend && exit) || askrecording;;
+write_state() {
+	WRITE_PHASE=$1
+	WRITE_SINCE=$2
+	WRITE_LABEL=$3
+	WRITE_PID=$4
+	WRITE_TMP=$REC_STATE.$$
+	printf '%s\t%s\t%s\t%s\n' \
+		"$WRITE_PHASE" "$WRITE_SINCE" "$WRITE_LABEL" "$WRITE_PID" > "$WRITE_TMP" || return 1
+	mv -f "$WRITE_TMP" "$REC_STATE"
+	update_block
+}
+
+read_state() {
+	[ -r "$REC_STATE" ] || return 1
+	IFS="$(printf '\t')" read -r REC_PHASE REC_SINCE REC_LABEL REC_STATE_PID < "$REC_STATE"
+}
+
+recording_process_alive() {
+	ALIVE_PID=$1
+	case "$ALIVE_PID" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$ALIVE_PID" -gt 1 ] 2>/dev/null || return 1
+	kill -0 "$ALIVE_PID" 2>/dev/null || return 1
+	ALIVE_STATUS=$(ps -p "$ALIVE_PID" -o stat=,comm= 2>/dev/null) || return 1
+	case "$ALIVE_STATUS" in
+		Z*|*' Z'*) return 1 ;;
+	esac
+	[ "$(printf '%s\n' "$ALIVE_STATUS" | awk '{ print $NF }')" = ffmpeg ]
+}
+
+active_recording() {
+	[ -r "$REC_PID_FILE" ] || return 1
+	ACTIVE_PID=$(cat "$REC_PID_FILE" 2>/dev/null) || return 1
+	read_state || return 1
+	[ "$REC_STATE_PID" = "$ACTIVE_PID" ] || return 1
+	recording_process_alive "$ACTIVE_PID"
+}
+
+remove_state_for() {
+	REMOVE_PID=$1
+	read_state || return
+	[ "$REC_STATE_PID" = "$REMOVE_PID" ] || return
+	rm -f "$REC_STATE" "$REC_PID_FILE" "$REC_PROGRESS" "$REC_LOG"
+	update_block
+}
+
+progress_has_started() {
+	[ -r "$REC_PROGRESS" ] || return 1
+	awk -F= '
+		($1 == "frame" && $2 + 0 > 0) ||
+		($1 == "out_time_us" && $2 + 0 > 0) ||
+		($1 == "total_size" && $2 + 0 > 0) { started = 1 }
+		END { exit !started }
+	' "$REC_PROGRESS"
+}
+
+monitor_recording() {
+	WATCH_PID=$1
+	WATCH_LABEL=$2
+	while recording_process_alive "$WATCH_PID"; do
+		read_state || return
+		[ "$REC_STATE_PID" = "$WATCH_PID" ] || return
+		if [ "$REC_PHASE" = starting ] && progress_has_started; then
+			write_state recording "$(date +%s)" "$WATCH_LABEL" "$WATCH_PID"
+		fi
+		sleep 0.25
+	done
+
+	read_state || return
+	[ "$REC_STATE_PID" = "$WATCH_PID" ] || return
+	if [ "$REC_PHASE" = stopping ]; then
+		write_state stopped "$(date +%s)" "$WATCH_LABEL" "$WATCH_PID"
+		sleep 2
+	else
+		write_state failed "$(date +%s)" "$WATCH_LABEL" "$WATCH_PID"
+		sleep 4
+	fi
+	remove_state_for "$WATCH_PID"
+}
+
+start_recording() {
+	START_LABEL=$1
+	START_OUTPUT=$2
+	shift 2
+	if active_recording; then
+		asktoend
+		return
+	fi
+
+	rm -f "$REC_PROGRESS" "$REC_LOG"
+	START_TIME=$(date +%s)
+	write_state starting "$START_TIME" "$START_LABEL" 0
+	ffmpeg -hide_banner -loglevel error -nostats -nostdin "$@" \
+		-progress "$REC_PROGRESS" -stats_period 0.5 "$START_OUTPUT" \
+		> "$REC_LOG" 2>&1 &
+	START_PID=$!
+	printf '%s\n' "$START_PID" > "$REC_PID_FILE"
+	write_state starting "$START_TIME" "$START_LABEL" "$START_PID"
+	(monitor_recording "$START_PID" "$START_LABEL") </dev/null >/dev/null 2>&1 &
+}
+
+stop_recording() {
+	if ! active_recording; then
+		[ -r "$REC_STATE" ] && {
+			read_state && remove_state_for "$REC_STATE_PID"
+		}
+		return 1
+	fi
+	write_state stopping "$REC_SINCE" "$REC_LABEL" "$ACTIVE_PID"
+	kill -INT "$ACTIVE_PID" 2>/dev/null || true
+}
+
+getdim() {
+	xrandr | grep -oP '(?<=current ).*(?=,)' | tr -d ' '
+}
+
+screencast() {
+	start_recording "Screen + audio" "$HOME/screencast-$(date '+%y%m%d-%H%M-%S').mp4" \
+		-f x11grab -framerate 30 -video_size "$(getdim)" -i "$DISPLAY" \
+		-r 24 -use_wallclock_as_timestamps 1 \
+		-f alsa -thread_queue_size 1024 -i default \
+		-c:v h264 -crf 0 -preset ultrafast -c:a aac
+}
+
+video() {
+	start_recording "Screen" "$HOME/video-$(date '+%y%m%d-%H%M-%S').mkv" \
+		-f x11grab -framerate 30 -video_size "$(getdim)" -i "$DISPLAY" \
+		-c:v libx264 -qp 0 -r 30
+}
+
+audio() {
+	start_recording "Audio" "$HOME/audio-$(date '+%y%m%d-%H%M-%S').flac" \
+		-f alsa -i default -c:a flac
+}
+
+webcam() {
+	start_recording "Webcam" "$HOME/webcam-$(date '+%y%m%d-%H%M-%S').mkv" \
+		-f v4l2 -video_size 640x480 -i /dev/video0
+}
+
+webcamhidef() {
+	start_recording "Webcam 1080p" "$HOME/webcam-$(date '+%y%m%d-%H%M-%S').mkv" \
+		-f v4l2 -video_size 1920x1080 -i /dev/video0
+}
+
+videoselected() {
+	SELECTION=$(slop -f '%x %y %w %h') || return
+	read -r SELECT_X SELECT_Y SELECT_W SELECT_H <<EOF
+$SELECTION
+EOF
+	case "$SELECT_X$SELECT_Y$SELECT_W$SELECT_H" in
+		*[!0-9-]*|'') return ;;
+	esac
+	[ "$SELECT_W" -gt 0 ] && [ "$SELECT_H" -gt 0 ] || return
+	start_recording "Selected area" "$HOME/box-$(date '+%y%m%d-%H%M-%S').mkv" \
+		-f x11grab -framerate 30 -video_size "${SELECT_W}x${SELECT_H}" \
+		-i ":0.0+${SELECT_X},${SELECT_Y}" -c:v libx264 -qp 0 -r 30
+}
+
+askrecording() {
+	CHOICE=$(printf 'screencast\nvideo\nvideo selected\naudio\nwebcam\nwebcam (hi-def)' |
+		dmenu -i -p 'Select recording style:') || return
+	case "$CHOICE" in
+		screencast) screencast ;;
+		video) video ;;
+		'video selected') videoselected ;;
+		audio) audio ;;
+		webcam) webcam ;;
+		'webcam (hi-def)') webcamhidef ;;
+	esac
+}
+
+asktoend() {
+	RESPONSE=$(printf 'No\nYes' | dmenu -i -p 'Recording active. Stop it?') || return
+	[ "$RESPONSE" = Yes ] && stop_recording
+}
+
+case "${1:-}" in
+	screencast) screencast ;;
+	audio) audio ;;
+	video) video ;;
+	*selected) videoselected ;;
+	kill) stop_recording ;;
+	*)
+		if active_recording; then
+			asktoend
+		else
+			askrecording
+		fi
+		;;
 esac

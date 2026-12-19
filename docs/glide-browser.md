@@ -62,7 +62,8 @@ or unloads and dims a pinned tab. `Ctrl+w` also works in insert and visual
 modes. The active tab switches to an unpinned tab if available or
 Glide's new-tab page otherwise. `X` reopens the last closed tab, `J` / `K` switch tabs,
 `H` / `L` navigate back and forward, and `r` / `R` reload. Pressing
-`Esc` clears Glide notices. Downloads uses Firefox's native progress, with
+`Esc` closes the active command/search popup, find-in-page, hints, or Glide
+notices across browser modes. Downloads uses Firefox's native progress, with
 blue success and red warning accents from its native download states.
 The search field leaves room for the page action and Downloads control. Alt alone no longer reveals
 Firefox's menu bar. When the address-bar suggestions are open, `Ctrl+j` /

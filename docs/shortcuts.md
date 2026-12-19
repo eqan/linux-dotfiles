@@ -34,6 +34,10 @@ console; the Menu key is another Super key.
 | `Super+Ctrl+Shift+b` | Show Bluetooth connection status |
 | `Super+F2` | Search YouTube with dmenu and play the selected result in `mpv` |
 | `Super+Shift+F2` | Open recent precipitation radar in `mpv` |
+| `Print` | Capture a full-screen screenshot |
+| `Shift+Print` | Select an area for a screenshot |
+| `Super+Print` | Open the screen, audio, and webcam recording menu |
+| `Super+Shift+Print` / `Super+Delete` | Stop and finalize the active recording |
 | `Super+F11` | Open the external 4K camera view |
 | `Super+Shift+c` | Toggle the floating camera preview |
 | `Super+p` | Toggle MPD playback |

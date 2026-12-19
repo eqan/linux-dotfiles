@@ -106,6 +106,12 @@
   view. `Super+Shift+C` toggles a floating 640×360 bottom-right preview that
   stays visible across workspaces. Both prefer the Insta360 Link 2C if present,
   then select any external UVC camera, with a `/dev/video*` fallback.
+- **Screen and audio recording:** `Super+Print` opens the recording menu for the
+  full screen with audio, silent full-screen or selected-area video, audio-only,
+  and webcam capture. A compact status-bar indicator shows startup, elapsed
+  recording time, and file finalization; `Super+Shift+Print` or `Super+Delete`
+  stops and finalizes the current recording. There is no configured live-stream
+  command; `Super+F11` is a local camera preview.
 - **Video playback:** MPV is the default handler for the video MIME types
   declared by its desktop entry. Its FFmpeg-based decoder covers common local
   video formats; DRM protected streams and unusual codecs may need other support.

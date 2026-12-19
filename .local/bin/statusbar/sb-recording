@@ -1,0 +1,28 @@
+#!/bin/sh
+
+. "$(dirname "$0")/icons"
+
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ -w "$XDG_RUNTIME_DIR" ]; then
+	REC_STATE=$XDG_RUNTIME_DIR/larbs-recording.state
+else
+	REC_STATE="${XDG_CACHE_HOME:-$HOME/.cache}/larbs/larbs-recording.state"
+fi
+
+[ -r "$REC_STATE" ] || exit 0
+IFS="$(printf '\t')" read -r REC_PHASE REC_SINCE REC_LABEL REC_PID < "$REC_STATE" || exit 0
+case "$REC_SINCE" in
+	''|*[!0-9]*) REC_SINCE=$(date +%s) ;;
+esac
+
+case "$REC_PHASE" in
+	starting) printf '%s START\n' "$ICON_RECORDING" ;;
+	recording)
+		REC_ELAPSED=$(($(date +%s) - REC_SINCE))
+		[ "$REC_ELAPSED" -ge 0 ] || REC_ELAPSED=0
+		printf '%s REC %02d:%02d\n' "$ICON_RECORDING" \
+			$((REC_ELAPSED / 60)) $((REC_ELAPSED % 60))
+		;;
+	stopping) printf '%s SAVE\n' "$ICON_RECORDING" ;;
+	stopped) printf '%s DONE\n' "$ICON_RECORDING" ;;
+	failed) printf '%s ERR\n' "$ICON_RECORDING" ;;
+esac

@@ -262,8 +262,8 @@ I use ncmpcpp as a music player, which is a front end for mpd.
 .HEADING 2 "Recording"
 .PP
 I use maim and ffmpeg to make different recordings of the desktop and audio.
-All of these recording shortcuts will output into \f(CW~\fP, and will not overwrite
-previous recordings as their names are based on their exact times.
+All of these recording shortcuts output into \f(CW~\fP and use timestamped names.
+The status bar shows startup, elapsed time, and when FFmpeg is finalizing the file.
 .LI
 .ITEM
 \f(CWPrintScreen\fP \(en Take a screenshot
@@ -272,7 +272,7 @@ previous recordings as their names are based on their exact times.
 .ITEM
 \f(CWMod+PrintScreen\fP \(en Opens dmenu menu to select kind of audio/video recording
 .ITEM
-\f(CWMod+Delete\fP \(en Kills any recording started in the above way.
+\f(CWMod+Shift+PrintScreen\fP or \f(CWMod+Delete\fP \(en Stops and finalizes the active recording
 .ITEM
 \f(CWMod+Shift+c\fP \(en Toggles a webcam in the bottom right for screencasting.
 .ITEM

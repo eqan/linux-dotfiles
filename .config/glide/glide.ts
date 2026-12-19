@@ -727,9 +727,34 @@ glide.keymaps.set("normal", "n", async () => {
 glide.keymaps.set("normal", "N", async () => {
   await glide.findbar.previous_match();
 }, { description: "Find the previous page match" });
-glide.keymaps.set("normal", "<Esc>", async () => {
+
+const escapeModes: GlideMode[] = [
+  ...switchModes,
+  "ignore",
+  "op-pending",
+];
+glide.keymaps.set(escapeModes, "<Esc>", async () => {
+  if (glide.commandline.is_active()) {
+    await glide.commandline.close();
+    return;
+  }
+  if (glide.findbar.is_open()) {
+    await glide.findbar.close();
+    return;
+  }
+
+  const hints = document.getElementById("glide-hints-container");
+  if (hints && getComputedStyle(hints).display !== "none" && hints.childElementCount > 0) {
+    await glide.excmds.execute("hints_remove");
+    return;
+  }
+
+  await glide.keys.send("<Esc>", { skip_mappings: true });
   await glide.excmds.execute("clear");
-}, { description: "Dismiss Glide notifications" });
+  if (["insert", "visual", "op-pending"].includes(glide.ctx.mode)) {
+    await glide.excmds.execute("mode_change normal");
+  }
+}, { description: "Close the active popup, page search, hints, or notices" });
 
 // Keep the unified Extensions button available for native action popups.
 const unifiedExtensionsButton = document.getElementById("unified-extensions-button");
