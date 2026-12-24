@@ -1,73 +1,131 @@
 # Glide Browser
 
-The checksum-pinned official release is installed under
-`~/.local/opt/glide-browser/` and is the default for web links and HTML files.
-Glide's config carries over the curated Zen fonts, XDG file picker, hardware
-rendering, Firefox process settings, privacy preferences, and disabled
-telemetry/recommendations. Glide keeps its system-aware browser theme; the
-custom stylesheet ports Zen's compact tab numbers and dimmed unloaded tabs,
-shows the active Glide mode as a readable theme-matched label with a mode-color
-accent beside the menu button, keeps Firefox's native download indicator
-beside a unified Extensions button, and hides individual extension and bookmark
-toolbar icons, window controls, and the new-tab pencil, brightens
-browser-control icons in dark mode, and lets the address/search bar take the
-remaining toolbar width. Click an extension action in the unified Extensions
-menu to open its native popup over the current page. `Alt+Shift+e` opens a
-text-based fuzzy picker for extension settings; use `Ctrl+j` / `Ctrl+k` to
-move and Enter to select. `Alt+e` opens the attached Extensions menu and
-focuses its first row and highlights the toolbar icon. Use `j` / `k` or Up/Down
-to move between extensions, Enter to open the selected action, and Tab to
-reach its three-dot menu. `Alt+Ctrl+e` opens the full Add-ons Manager.
-Glide starts on its default `about:newtab` page; restored pinned tabs
-stay unloaded until selected. `Alt+j` / `Alt+k` switch
-tabs, `Alt+1`–`Alt+8` select tabs by position, `Alt+9` selects the last tab,
-and `Ctrl+Tab` cycles through tabs in most-recently-used order. `Alt+p`
-pins or unpins the current tab.
-Timed tab unloading defaults to the remembered `Balanced` preset: inactive
-tabs become eligible after 60 minutes. `Alt+Shift+m` opens the preset picker:
-`Moderate` waits 2 hours, `Balanced` 1 hour, `Maximum` 30 minutes, and `Off`
-disables timed unloading while retaining Firefox's low-memory unloading.
-Presets are remembered. Active, pinned, private, audible, Firefox-protected,
-and LinkedIn or live-meeting tabs stay loaded; tabs with edited form fields,
-editor content, or playing audio/video are also preserved. If Glide cannot
-inspect a page, it leaves that tab loaded.
-`o` opens the current address/search bar, `/` opens find-in-page,
-`n` / `N` move to the next/previous match, `O` and `t` open a new tab, and `T`
-searches open tabs. `j` / `k`, `gg` / `G`, and `Ctrl+d` / `Ctrl+u` scroll
-the page or active dialog smoothly; holding `j` / `k` builds scroll speed.
-Glide defers to a site's native smooth scrolling when the active scroll area
-already enables it.
-In normal mode, `f` displays page link hints without
-auto-selecting a lone hint; `f` is excluded from hint labels, so pressing it
-accidentally again cannot activate a page element. Type another hint label
-to activate an element, or press `Esc` to dismiss hints. `F` retains
-new-tab link hints. `;d` hints a link and opens Save As, `;i` hints and saves
-an image, and `;m` hints audio or video. Press `;;` to dismiss the `;`
-command suggestions. `;q` fuzzy-opens a saved quickmark in the current tab,
-`;Q` saves or replaces one after you enter a name, and `;D` deletes one.
-`ma` saves the current page and scroll position as mark `a`; `'a` returns to
-that page and position. Marks accept upper- or lowercase letters and persist
-across browser restarts. The Save As picker follows the
-configured `lf` file chooser; streaming video without a direct media URL may
-require a site-specific downloader.
-`Alt+s` opens settings, `Alt+e` opens the attached Extensions menu,
-`Alt+Shift+e` opens the text-based extension picker,
-`Alt+Ctrl+e` opens the Add-ons Manager,
-`Alt+Shift+m` chooses the timed tab unloading preset,
-`Alt+h` toggles History, `Alt+Shift+h` opens the History Library,
-`Alt+b` toggles Bookmarks, `Alt+d` opens and focuses the Downloads popup,
-`Alt+Shift+d` opens the Downloads page, and `Alt+c` edits
-the Glide config. In normal mode, `x` or `Ctrl+w` closes an unpinned tab
-or unloads and dims a pinned tab. `Ctrl+w` also works in insert and visual
-modes. The active tab switches to an unpinned tab if available or
-Glide's new-tab page otherwise. `X` reopens the last closed tab, `J` / `K` switch tabs,
-`H` / `L` navigate back and forward, and `r` / `R` reload. Pressing
-`Esc` closes the active command/search popup, find-in-page, hints, or Glide
-notices across browser modes. Downloads uses Firefox's native progress, with
-blue success and red warning accents from its native download states.
-The search field leaves room for the page action and Downloads control. Alt alone no longer reveals
-Firefox's menu bar. When the address-bar suggestions are open, `Ctrl+j` /
-`Ctrl+k` move down/up through them. The command panel uses the same keys to
-move through its suggestions. Glide's project documents it as alpha.
-Bootstrap removes the Zen package but preserves its profile data as a rollback
-copy; Glide replaces Zen as the active browser.
+Glide is installed from the checksum-pinned official release under
+`~/.local/opt/glide-browser/`. It is the default browser for web links and
+HTML files.
+
+## Appearance and startup
+
+The configuration carries over the curated Zen fonts, XDG file picker,
+hardware rendering, Firefox process settings, privacy preferences, and
+disabled telemetry and recommendations. Glide keeps its system-aware browser
+theme.
+
+The stylesheet ports Zen's compact tab numbers and dimmed unloaded tabs. It
+also shows the active Vim mode beside the menu button, keeps the native
+download indicator beside the unified Extensions button, hides individual
+extension and bookmark toolbar icons, window controls, and the new-tab pencil,
+and lets the search bar use the available toolbar width. Dark-mode browser
+icons are brighter for visibility.
+
+Glide opens its default `about:newtab` page. Pinned tabs stay unloaded at
+startup until selected.
+
+## Tabs and memory
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+j` / `Alt+k` | Switch to the next / previous tab |
+| `Alt+1`–`Alt+8` | Select a tab by position |
+| `Alt+9` | Select the last tab |
+| `Ctrl+Tab` | Cycle tabs in most-recently-used order |
+| `Alt+p` | Pin or unpin the current tab |
+| `x` or `Ctrl+w` | Close an unpinned tab or unload a pinned tab |
+| `X` | Reopen the last closed tab |
+
+`Ctrl+w` also works in Insert and Visual modes. Closing the last regular tab
+switches to another unpinned tab if available, or to Glide's new-tab page.
+Unloading a pinned tab dims it in the tab strip.
+
+Timed unloading uses the remembered `Balanced` preset by default. Press
+`Alt+Shift+m` to choose a preset:
+
+| Preset | Inactive time before eligible to unload |
+| --- | --- |
+| Moderate | 2 hours |
+| Balanced | 1 hour |
+| Maximum | 30 minutes |
+| Off | Disable timed unloading; Firefox low-memory unloading remains enabled |
+
+Presets are remembered. Active, pinned, private, audible, and
+Firefox-protected tabs stay loaded. LinkedIn and live-meeting tabs are also
+preserved, along with pages containing edited form fields, editor content, or
+playing audio or video. If Glide cannot inspect a page, it leaves that tab
+loaded.
+
+## Vim navigation and search
+
+| Key | Action |
+| --- | --- |
+| `j` / `k` | Scroll down / up |
+| `gg` / `G` | Go to the top / bottom |
+| `Ctrl+d` / `Ctrl+u` | Scroll down / up by half a page |
+| `/` | Open find-in-page |
+| `n` / `N` | Find the next / previous match |
+| `o` | Focus the current address/search bar |
+| `O` / `t` | Open a new tab |
+| `T` | Search open tabs |
+| `H` / `L` | Navigate back / forward |
+| `r` / `R` | Reload the page |
+
+Scrolling works in pages and active dialogs. Holding `j` / `k` increases
+scroll speed. If a site's active scroll area already enables native smooth
+scrolling, Glide leaves it alone.
+
+When the address-bar suggestions are open, `Ctrl+j` / `Ctrl+k` move down and
+up through them. The command panel uses the same keys to select suggestions.
+
+## Link hints, downloads, and saved positions
+
+In Normal mode, `f` shows page link hints but never auto-selects a single
+result. The letter `f` is excluded from hint labels, so pressing it again
+accidentally cannot activate a page element. Type another hint label to
+activate an element; press `Esc` to dismiss hints. `F` keeps the new-tab link
+hints.
+
+| Command | Action |
+| --- | --- |
+| `;d` | Hint a link and open Save As |
+| `;i` | Hint and save an image |
+| `;m` | Hint audio or video |
+| `;;` | Dismiss command suggestions |
+| `;q` | Open a saved quickmark in the current tab |
+| `;Q` | Save or replace a quickmark after entering a name |
+| `;D` | Delete a quickmark |
+
+Save As uses the configured `lf` file chooser. Streaming video without a
+direct media URL may need a site-specific downloader.
+
+Quickmarks save and restore both a page and its scroll position. For example,
+`ma` saves mark `a`, and `'a` returns to it. Marks accept upper- or lowercase
+letters and persist across browser restarts.
+
+## Browser controls
+
+| Shortcut | Action |
+| --- | --- |
+| `Alt+s` | Open settings |
+| `Alt+e` | Open the attached Extensions menu and focus its first row |
+| `Alt+Shift+e` | Open the text-based extension settings picker |
+| `Alt+Ctrl+e` | Open the full Add-ons Manager |
+| `Alt+h` | Toggle History |
+| `Alt+Shift+h` | Open the History Library |
+| `Alt+b` | Toggle Bookmarks |
+| `Alt+d` | Open and focus the Downloads popup |
+| `Alt+Shift+d` | Open the Downloads page |
+| `Alt+c` | Edit the Glide config |
+| `Esc` | Close the active search, hint, command, or notification popup |
+
+The attached Extensions menu opens an extension's native popup over the
+current page. Use `j` / `k` or Up/Down to move between extensions, `Enter` to
+open the selected action, and Tab to reach its three-dot menu. `Alt+e` also
+highlights the toolbar button. The text-based picker uses `Ctrl+j` / `Ctrl+k`
+to move through extensions and Enter to select one.
+
+Downloads use Firefox's native progress indicator and download states, with
+blue success and red warning accents. The search field leaves room for the
+page action and Downloads control. Pressing Alt alone does not reveal the
+Firefox menu bar.
+
+Glide is documented by its project as alpha. Bootstrap removes the Zen package
+but keeps its profile data as a rollback copy; Glide is the active browser.
