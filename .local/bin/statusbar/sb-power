@@ -1,0 +1,11 @@
+#!/bin/sh
+
+. "$(dirname "$0")/icons"
+
+case $BLOCK_BUTTON in
+	1) power-mode cycle ;;
+	3) power-mode menu ;;
+	6) setsid -f "${TERMINAL:-st}" -e "${EDITOR:-nvim}" "$0" ;;
+esac
+
+printf '%s %s\n' "$ICON_BOLT" "$(power-mode status)"

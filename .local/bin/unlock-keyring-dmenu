@@ -1,0 +1,55 @@
+#!/bin/sh
+# Unlock GNOME's login keyring with the existing masked dmenu password prompt.
+# This keeps GitHub CLI and Secret Service credentials encrypted at rest.
+
+set -u
+
+locked_state=$(/usr/bin/timeout --signal=TERM --kill-after=1s 3s /usr/bin/gdbus call --session \
+	--dest org.freedesktop.secrets \
+	--object-path /org/freedesktop/secrets/collection/login \
+	--method org.freedesktop.DBus.Properties.Get \
+	org.freedesktop.Secret.Collection Locked 2>/dev/null) || exit 0
+
+case $locked_state in
+	*'<false>'*) exit 0 ;;
+	*'<true>'*) ;;
+	*) exit 0 ;;
+esac
+
+if [ -z "${DISPLAY:-}" ]; then
+	echo 'The login keyring is locked; unlock it from the graphical session with dmenu.' >&2
+	exit 1
+fi
+
+if [ -z "${GNOME_KEYRING_CONTROL:-}" ]; then
+	keyring_runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+	if [ -S "$keyring_runtime/keyring/control" ]; then
+		GNOME_KEYRING_CONTROL=$keyring_runtime/keyring
+		export GNOME_KEYRING_CONTROL
+	fi
+fi
+
+keyring_password=$("$HOME/.local/bin/dmenupass" 'Login keyring password') || exit 1
+if [ -z "$keyring_password" ]; then
+	unset keyring_password
+	exit 1
+fi
+
+# Send the password to the active daemon's control socket. A separate
+# gnome-keyring-daemon --unlock invocation can start a competing daemon.
+if ! printf '%s\n' "$keyring_password" | /usr/bin/timeout --signal=TERM --kill-after=1s 5s "$HOME/.local/bin/keyring-unlock"; then
+	unset keyring_password
+	echo 'Could not unlock the login keyring.' >&2
+	exit 1
+fi
+unset keyring_password
+
+locked_state=$(/usr/bin/timeout --signal=TERM --kill-after=1s 3s /usr/bin/gdbus call --session \
+	--dest org.freedesktop.secrets \
+	--object-path /org/freedesktop/secrets/collection/login \
+	--method org.freedesktop.DBus.Properties.Get \
+	org.freedesktop.Secret.Collection Locked 2>/dev/null) || exit 1
+case $locked_state in
+	*'<false>'*) exit 0 ;;
+	*) echo 'The login keyring remains locked.' >&2; exit 1 ;;
+esac

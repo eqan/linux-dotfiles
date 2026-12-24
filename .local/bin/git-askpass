@@ -1,0 +1,8 @@
+#!/bin/sh
+# Show Git's username prompts visibly and mask password/token prompts.
+
+prompt=${1:-Git credential}
+case $prompt in
+	*[Uu]sername*) exec "$HOME/.local/bin/dmenu" -i -p "$prompt" </dev/null ;;
+	*) exec "$HOME/.local/bin/dmenupass" "$prompt" ;;
+esac

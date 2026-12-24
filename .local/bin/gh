@@ -1,0 +1,17 @@
+#!/bin/sh
+# Unlock Secret Service before GitHub CLI reads its saved credentials.
+
+set -e
+"$HOME/.local/bin/unlock-keyring-dmenu"
+if /usr/bin/gh "$@"; then
+	status=0
+else
+	status=$?
+fi
+
+# gh auth setup-git writes direct /usr/bin/gh helpers; restore the dmenu-aware
+# wrapper so later Git pushes do not bypass the keyring unlock.
+if [ "$status" -eq 0 ] && [ "${1:-}" = auth ] && [ "${2:-}" = setup-git ]; then
+	"$HOME/.config/larbs/configure-github-dmenu"
+fi
+exit "$status"

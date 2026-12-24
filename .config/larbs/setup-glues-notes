@@ -12,6 +12,7 @@ if ! command -v gh >/dev/null 2>&1 || ! gh auth status --hostname github.com >/d
 fi
 
 gh auth setup-git
+"$HOME/.config/larbs/configure-github-dmenu"
 
 if [ ! -d "$notes_dir/.git" ]; then
 	if [ -d "$notes_dir" ] && [ -z "$(find "$notes_dir" -mindepth 1 -maxdepth 1 -print -quit)" ]; then

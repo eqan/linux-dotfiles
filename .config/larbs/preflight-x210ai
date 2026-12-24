@@ -76,12 +76,17 @@ check 'yay uses the official AUR RPC and Git endpoints' sh -c 'yay -P -g 2>/dev/
 check 'desktop applications used by dwm are installed' pacman -Q anydesk-bin abook simple-mtpfs mutt-wizard newsboat calcurse gotop-bin htop-vim
 check 'GNOME Secret Service provider is installed' pacman -Q gnome-keyring
 check 'GPG uses the masked dmenu pinentry' sh -c 'pacman -Q pinentry-dmenu >/dev/null && grep -Fxq "pinentry-program /usr/bin/pinentry-dmenu" "$HOME/.gnupg/gpg-agent.conf" && grep -Fxq "asterisk = \"*\";" "$HOME/.gnupg/pinentry-dmenu.conf"'
+check 'GitHub CLI and dmenu askpass helpers are installed' sh -c 'test -x "$HOME/.local/bin/gh" && test -x "$HOME/.local/bin/unlock-keyring-dmenu" && test -x "$HOME/.local/bin/git-askpass" && git config --global --get-all credential.helper | grep -Fq "!\$HOME/.local/bin/gh auth git-credential" && ! git config --global --get-all user.password >/dev/null 2>&1 && grep -Fq "GIT_ASKPASS=\$HOME/.local/bin/git-askpass" "$HOME/.config/x11/xprofile" && grep -Fq "SSH_ASKPASS=\$HOME/.local/bin/dmenupass" "$HOME/.config/x11/xprofile"'
+check 'GitHub HTTPS uses the dmenu-aware gh credential helper' sh -c 'for host in https://github.com https://gist.github.com; do git config --global --get-all "credential.$host.helper" | awk '\''NR == 1 && $0 == "" {reset=1} NR == 2 && $0 == "!$HOME/.local/bin/gh auth git-credential" {gh=1} END {exit !(reset && gh && NR == 2)}'\'' || exit 1; done'
 check 'interactive Zsh syntax highlighting plugin is installed' pacman -Q zsh-fast-syntax-highlighting-git
 check 'Glide browser is installed in the user-local versioned directory' test -x "$HOME/.local/opt/glide-browser/0.1.67a/glide"
 check 'Glide launchers and custom configuration are installed' sh -c 'test -x "$HOME/.local/bin/glide" && test -x "$HOME/.local/bin/glide-browser-optimized" && test -r "$HOME/.config/glide/glide.ts" && test -r "$HOME/.config/glide/zen-theme.css"'
 check 'dwm command helpers are installed' sh -c 'test -x "$HOME/.local/bin/dmenuunicode" && test -x "$HOME/.local/bin/dmenusnippet" && test -x "$HOME/.local/bin/displayselect" && test -x "$HOME/.local/bin/dmenurecord"'
 check 'background AI agent cleanup command is installed' test -x "$HOME/.local/bin/stop-ai-agents"
+check 'Claude Code transcript uses terminal scrollback' sh -c 'grep -Fqx "export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1" "$HOME/.config/x11/xprofile" && grep -Fqx "export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1" "$HOME/.config/zsh/.zshrc"'
+check 'Claude Code Ctrl+O runs /copy and releases its default transcript action' sh -c 'grep -Fq "\"ctrl+o\": null" "$HOME/.claude/keybindings.json" && grep -Fq "\"ctrl+o\": \"command:copy\"" "$HOME/.claude/keybindings.json"'
 check 'Mod+F1 shortcut catalog includes emoji, workspace, and night-light bindings' sh -c 'shortcut_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"; test -r "$shortcut_file" && grep -Fq "Mod+grave" "$shortcut_file" && grep -Fq "Mod+Ctrl+Shift+1…9" "$shortcut_file" && grep -Fq "Mod+Shift+F11" "$shortcut_file" && grep -Fq "night mode" "$shortcut_file"'
+check 'Mod+w launches wlctl and the network status block opens it' sh -c 'shortcut_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"; pacman -Q wlctl-bin >/dev/null 2>&1 && command -v wlctl >/dev/null && grep -Eq "MODKEY,[[:space:]]*XK_w,[[:space:]]*spawn.*\"wlctl\"" "$HOME/.local/src/dwm/config.h" && strings "$HOME/.local/bin/dwm" | grep -Fxq wlctl && grep -Fq "Mod+w" "$shortcut_file" && grep -Fq "-e wlctl" "$HOME/.local/bin/statusbar/sb-internet"'
 check 'dwm preview tiling key tool is installed' command -v xdotool
 check 'Neovim preview runtime tools are installed' sh -c 'command -v nvim >/dev/null && command -v tectonic >/dev/null && command -v groff >/dev/null && command -v lowdown >/dev/null && command -v zathura >/dev/null'
 check 'native mail and clipboard helpers are installed' sh -c 'test -x "$HOME/.local/bin/clipboard-images" && test -x "$HOME/.local/bin/neomutt-address-query" && test -x "$HOME/.local/bin/mail-address-index" && pacman -Q sqlite gmime3 libutf8proc >/dev/null'
@@ -92,6 +97,7 @@ check 'global document-to-PDF command is installed' test -x "$HOME/.local/bin/to
 check 'Docxy is installed for DOCX previews' test -x "$HOME/.local/share/docxy/docxy"
 check 'custom dwmblocks binary is installed' test -x "$HOME/.local/bin/dwmblocks"
 check 'screen brightness widget is installed and configured' sh -c 'test -x "$HOME/.local/bin/statusbar/sb-brightness" && grep -Fq "sb-brightness" "$HOME/.local/src/dwmblocks/config.h"'
+check 'manual AC/battery display profiles and dwm status indicator are configured' sh -c 'test -x "$HOME/.config/x210ai/x210ai-power" && test -x "$HOME/.local/bin/power-mode" && test -x "$HOME/.local/bin/statusbar/sb-power" && grep -Fq "sb-power" "$HOME/.local/src/dwmblocks/config.h" && grep -Fq "power-mode" "$HOME/.local/src/dwm/config.h" && grep -Fq "Mod+Shift+F10" "$HOME/.config/larbs/dwm-shortcuts"'
 check 'cached lightweight RainViewer radar viewer is configured' sh -c 'test -x "$HOME/.local/bin/statusbar/sb-weather" && test -x "$HOME/.local/bin/weather-location" && test -x "$HOME/.local/bin/weather-map-base" && test -x "$HOME/.local/bin/weather-radar" && grep -Fq "sb-weather" "$HOME/.local/src/dwmblocks/config.h" && grep -Fq "weather-radar" "$HOME/.local/src/dwm/config.h" && command -v jq >/dev/null && command -v curl >/dev/null && command -v ffmpeg >/dev/null && command -v mpv >/dev/null && command -v socat >/dev/null && command -v python3 >/dev/null && command -v fc-match >/dev/null && grep -Fq "larbs-weather-location" /usr/local/libexec/larbs-timezone-detect'
 check 'manual night-light toggle and status block are installed' sh -c 'pacman -Q gammastep >/dev/null 2>&1 && test -x "$HOME/.local/bin/nightlight" && test -x "$HOME/.local/bin/statusbar/sb-nightlight" && grep -Fq "sb-nightlight" "$HOME/.local/src/dwmblocks/config.h" && grep -Fq "nightlight toggle" "$HOME/.local/src/dwm/config.h"'
 check 'screen recording lifecycle indicator is installed' sh -c 'test -x "$HOME/.local/bin/dmenurecord" && test -x "$HOME/.local/bin/statusbar/sb-recording" && grep -Fq "sb-recording" "$HOME/.local/src/dwmblocks/config.h" && grep -Fq "RTMIN+26" "$HOME/.local/bin/dmenurecord"'
@@ -100,6 +106,8 @@ check 'NetworkManager reports an active connection for timezone detection' sh -c
 check 'timezone connectivity dispatcher is installed' test -x /etc/NetworkManager/dispatcher.d/90-larbs-timezone
 check 'timezone geolocation helper is installed' test -x /usr/local/libexec/larbs-timezone-detect
 check 'dwm session launches the user-built window manager' grep -Fqx 'exec ssh-agent "$HOME/.local/bin/dwm"' "$HOME/.config/x11/xinitrc"
+check 'Secret Service unlock is on demand through the dmenu GitHub wrapper' sh -c '! grep -Fq unlock-keyring-dmenu "$HOME/.config/x11/xprofile" && grep -Fq unlock-keyring-dmenu "$HOME/.local/bin/gh" && grep -Fq "timeout --signal=TERM --kill-after=1s 3s /usr/bin/gdbus" "$HOME/.local/bin/unlock-keyring-dmenu"'
+check 'OpenRC reattaches the login keyring to dwm session D-Bus' sh -c 'grep -Fq "gnome-keyring-daemon --replace --components=secrets" "$HOME/.config/x11/xinitrc" && grep -Fq "LARBS_OPENRC_SESSION" "$HOME/.config/x11/xprofile"'
 check 'status modules are on the graphical PATH' grep -Fqx 'export PATH="$HOME/.local/bin/statusbar:$HOME/.local/bin:$PATH"' "$HOME/.config/x11/xprofile"
 check 'dwm autostart launches user dwmblocks with status scripts available' grep -Fq 'setsid -f \"$HOME/.local/bin/dwmblocks\"' "$HOME/.local/src/dwm/dwm.c"
 check 'Neovim previews cannot inherit LF swallow permission' grep -Fq 'isdescprocessnamedbefore(p->pid, c->pid, "lf", "nvim")' "$HOME/.local/src/dwm/dwm.c"
@@ -154,11 +162,9 @@ check 'camera viewer tools are installed' sh -c 'command -v mpv >/dev/null && co
 check 'camera box has its floating toggle shortcut' sh -c 'test -x "$HOME/.local/bin/camview-box" && grep -Fq "XK_c" "$HOME/.local/src/dwm/config.h" && grep -Fq "Camera Box" "$HOME/.local/src/dwm/config.h"'
 check 'PipeWire audio stack is installed' sh -c 'pacman -Q pipewire pipewire-pulse pipewire-audio wireplumber >/dev/null 2>&1'
 check 'AnyDesk service is disabled at startup' sh -c '! "$HOME/.local/bin/larbs-service" is-enabled anydesk.service'
-check 'Escape and Caps Lock are swapped in the X session' grep -Fq 'caps:swapescape' "$HOME/.config/x11/xprofile"
-check 'keyboard layout picker preserves the Escape/Caps Lock swap' grep -Fq 'caps:swapescape' "$HOME/.local/bin/statusbar/sb-kbselect"
-check 'Caps Lock is not remapped to Super in the X session' sh -c '! grep -Eq "caps:super|xcape|remapd" "$HOME/.config/x11/xprofile"'
-check 'Mod+F12 reapplies the Escape/Caps Lock swap' grep -Fq 'caps:swapescape' "$HOME/.local/bin/remaps"
-check 'keyboard remaps do not assign Caps Lock to Super' sh -c '! grep -Eq "caps:super|xcape" "$HOME/.local/bin/remaps"'
+check 'Caps tap sends Escape and hold provides the dwm modifier' sh -c 'pacman -Q xcape >/dev/null && grep -Fq "caps:swapescape" "$HOME/.local/bin/remaps" && grep -Fq "add mod4 = Hyper_R" "$HOME/.local/bin/remaps" && grep -Fq "keycode 248 = Escape" "$HOME/.local/bin/remaps" && grep -Fq "xcape -t 1200" "$HOME/.local/bin/remaps" && grep -Fq "Hyper_R=Escape" "$HOME/.local/bin/remaps"'
+check 'keyboard layout changes restore the dual-role Caps mapping' sh -c 'grep -Fq "remaps" "$HOME/.local/bin/statusbar/sb-kbselect" && grep -Fq "remaps" "$HOME/.config/x11/xprofile"'
+check 'Mod+F12 reapplies the dual-role Caps and Menu mappings' grep -Fq 'remaps' "$HOME/.local/src/dwm/config.h"
 check 'MPD does not start with the X session' grep -Fqx 'autostart="dunst unclutter"' "$HOME/.config/x11/xprofile"
 check 'system MPD service is disabled' sh -c '! "$HOME/.local/bin/larbs-service" is-enabled mpd.service'
 check 'on-demand AnyDesk launch commands are installed' sh -c 'test -x "$HOME/.local/bin/anydesk-start" && test -x "$HOME/.local/bin/anydesk-stop"'
@@ -168,6 +174,7 @@ check 'lf DOCX preview handler is installed' grep -Fq 'application/vnd.openxmlfo
 check 'XDG portal manager and GTK fallback are installed' pacman -Q xdg-desktop-portal xdg-desktop-portal-gtk
 check 'XDG file chooser routes to termfilechooser' grep -qx 'org.freedesktop.impl.portal.FileChooser=termfilechooser' "$HOME/.config/xdg-desktop-portal/portals.conf"
 if [ "$(ps -p 1 -o comm= | tr -d '[:space:]')" = openrc-init ]; then
+	check 'OpenRC terminal file chooser INI runtime library is installed' pacman -Q libinih
 	check 'OpenRC file chooser backend is built without systemd libraries' sh -c 'test -x "$HOME/.local/libexec/xdg-desktop-portal-termfilechooser" && ! ldd "$HOME/.local/libexec/xdg-desktop-portal-termfilechooser" | grep -Eq "libsystemd|not found"'
 	check 'OpenRC D-Bus activation uses the user backend' grep -Fqx "Exec=$HOME/.local/libexec/xdg-desktop-portal-termfilechooser" "$HOME/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.termfilechooser.service"
 	check 'OpenRC portal metadata enables dwm' grep -q '^UseIn=dwm;' "$HOME/.local/share/xdg-desktop-portal/portals/termfilechooser.portal"

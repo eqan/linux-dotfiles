@@ -24,6 +24,21 @@ if [ -d /run/openrc ] && [ "${LARBS_OPENRC_SESSION:-}" != 1 ]; then
 	exit "$status"
 fi
 
+# Ly starts PAM's login keyring before xinitrc creates its private session bus.
+# Reattach that existing keyring to the bus used by dwm and its applications.
+if [ -d /run/openrc ] && [ "${LARBS_OPENRC_SESSION:-}" = 1 ]; then
+	keyring_control=${GNOME_KEYRING_CONTROL:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/keyring}
+	if [ -S "$keyring_control/control" ]; then
+		keyring_environment=$(GNOME_KEYRING_CONTROL="$keyring_control" /usr/bin/timeout --signal=TERM --kill-after=1s 3s /usr/bin/gnome-keyring-daemon --replace --components=secrets 2>/dev/null) || keyring_environment=
+	else
+		keyring_environment=$(/usr/bin/timeout --signal=TERM --kill-after=1s 3s /usr/bin/gnome-keyring-daemon --start --components=secrets 2>/dev/null) || keyring_environment=
+	fi
+	if [ -n "$keyring_environment" ]; then
+		eval "$keyring_environment"
+		export GNOME_KEYRING_CONTROL
+	fi
+fi
+
 # There are some small but important commands that need to be run when we start
 # the graphical environment. There is a link to this file in ~/.xprofile
 # because that file is run automatically if someone uses a display manager

@@ -282,6 +282,7 @@ static const Key keys[] = {
 	{ MODKEY,			XK_F8,         spawn,                  {.v = (const char*[]){ "mailsync", NULL } } },
 	{ MODKEY,			XK_F9,         spawn,                  {.v = (const char*[]){ "mounter", NULL } } },
 	{ MODKEY,			XK_F10,        spawn,                  {.v = (const char*[]){ "unmounter", NULL } } },
+	{ MODKEY|ShiftMask,	XK_F10,        spawn,                  {.v = (const char*[]){ "power-mode", "cycle", NULL } } },
 	{ MODKEY,			XK_F11,        spawn,                  {.v = (const char*[]){ "camview", NULL } } },
 	{ MODKEY|ShiftMask, XK_F11,        spawn,                  SHCMD("nightlight toggle && pkill -RTMIN+24 dwmblocks") },
 	{ MODKEY,			XK_F12,        spawn,                  SHCMD("remaps") },

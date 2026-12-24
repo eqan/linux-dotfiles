@@ -445,44 +445,6 @@ local function copy_terminal_output()
 	vim.fn.chanclose(job, "stdin")
 end
 
-local function terminal_runs_claude(buf)
-	local entry = terminal_for_buffer(buf)
-	if not entry then
-		return false
-	end
-
-	local processes = {}
-	for _, line in ipairs(vim.fn.systemlist({ "ps", "-eo", "pid=,ppid=,args=" })) do
-		local pid, ppid, args = line:match("^%s*(%d+)%s+(%d+)%s+(.+)$")
-		if pid and ppid then
-			processes[tonumber(pid)] = { parent = tonumber(ppid), args = args:lower() }
-		end
-	end
-
-	local pid = vim.fn.jobpid(entry.job)
-	while pid and pid > 0 do
-		local process = processes[pid]
-		if not process then
-			return false
-		end
-		if process.args:find("claude", 1, true) then
-			return true
-		end
-		pid = process.parent
-	end
-	return false
-end
-
-local function copy_claude_output()
-	local buf = api.nvim_get_current_buf()
-	local entry = terminal_for_buffer(buf)
-	if entry and terminal_runs_claude(buf) then
-		vim.fn.chansend(entry.job, "/copy\n")
-		return
-	end
-	vim.notify("Ctrl+o is reserved for Claude Code; use Alt+o for terminal output", vim.log.levels.INFO)
-end
-
 local function close_lf_sidebar()
 	local state = lf_state
 	if not state then
@@ -1162,9 +1124,6 @@ function M.setup()
 		vim.cmd("stopinsert")
 		copy_terminal_output()
 	end, { desc = "Pick terminal command output to copy" })
-	vim.keymap.set("t", "<C-o>", function()
-		copy_claude_output()
-	end, { desc = "Copy Claude's latest response" })
 	for _, direction in ipairs({ "h", "l" }) do
 		vim.keymap.set("t", "<C-" .. direction .. ">", "<C-\\><C-n><C-w>" .. direction, {
 			desc = direction == "h" and "Move to left Neovim split" or "Move to right Neovim split",

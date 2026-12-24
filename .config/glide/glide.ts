@@ -97,6 +97,54 @@ for (const [name, value] of Object.entries(zenPrefs)) {
   glide.prefs.set(name, value);
 }
 
+// Give the URL bar and its page actions their own space, followed by the
+// toolbar controls in a fixed order. Firefox then sizes the URL bar to the
+// remaining width instead of stacking buttons over it.
+const pinnedToolbarWidgetId = "adnauseam_rednoise_org-browser-action";
+const obsoleteForcedToolbarWidgetId = "translations-button";
+const toolbarWidgetOrder = [
+  "urlbar-container",
+  "downloads-button",
+  "unified-extensions-button",
+  pinnedToolbarWidgetId,
+  "glide-toolbar-mode-button",
+];
+const toolbarStatePref = glide.prefs.get("browser.uiCustomization.state");
+if (typeof toolbarStatePref === "string") {
+  try {
+    const toolbarState = JSON.parse(toolbarStatePref) as {
+      placements?: Record<string, string[]>;
+      seen?: string[];
+    };
+    const placements = toolbarState.placements;
+    const navBar = placements?.["nav-bar"];
+    if (placements && Array.isArray(navBar)) {
+      for (const widgetId of [...toolbarWidgetOrder, obsoleteForcedToolbarWidgetId]) {
+        for (const area of Object.values(placements)) {
+          if (Array.isArray(area)) {
+            let index = area.indexOf(widgetId);
+            while (index !== -1) {
+              area.splice(index, 1);
+              index = area.indexOf(widgetId);
+            }
+          }
+        }
+      }
+      navBar.push(...toolbarWidgetOrder);
+      toolbarState.seen ??= [];
+      toolbarState.seen = toolbarState.seen.filter(
+        (widgetId) => widgetId !== obsoleteForcedToolbarWidgetId,
+      );
+      if (!toolbarState.seen.includes(pinnedToolbarWidgetId)) {
+        toolbarState.seen.push(pinnedToolbarWidgetId);
+      }
+      glide.prefs.set("browser.uiCustomization.state", JSON.stringify(toolbarState));
+    }
+  } catch (error) {
+    console.warn("Could not pin AdNauseam beside the mode indicator", error);
+  }
+}
+
 const newTabStylesPath = `${glide.path.profile_dir}/chrome/userContent.css`;
 const newTabStylesStart = "/* BEGIN LARBS new-tab cleanup */";
 const newTabStylesEnd = "/* END LARBS new-tab cleanup */";
@@ -129,77 +177,93 @@ const scrollCurrentSurface = async (
   repeatMultiplier = 1,
 ) => {
   const tab = await glide.tabs.active();
-  await glide.content.execute((scrollDirection, multiplier) => {
-    const isVisible = (element: HTMLElement) => {
-      const style = getComputedStyle(element);
-      return style.display !== "none"
-        && style.visibility !== "hidden"
-        && element.getClientRects().length > 0;
-    };
-    const isScrollable = (element: HTMLElement) => {
-      const overflow = getComputedStyle(element).overflowY;
-      return element.scrollHeight > element.clientHeight + 2
-        && overflow !== "visible"
-        && overflow !== "clip";
-    };
-    const dialogs = Array.from(document.querySelectorAll<HTMLElement>(
-      "[role='dialog'], [aria-modal='true'], dialog[open], .artdeco-modal",
-    )).filter(isVisible);
-    const dialog = dialogs[dialogs.length - 1];
-    const active = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : document.body;
+  try {
+    await glide.content.execute((scrollDirection, multiplier) => {
+      const isVisible = (element: HTMLElement) => {
+        const style = getComputedStyle(element);
+        return style.display !== "none"
+          && style.visibility !== "hidden"
+          && element.getClientRects().length > 0;
+      };
+      const isScrollable = (element: HTMLElement) => {
+        const overflow = getComputedStyle(element).overflowY;
+        return element.scrollHeight > element.clientHeight + 2
+          && overflow !== "visible"
+          && overflow !== "clip";
+      };
+      const dialogs = Array.from(document.querySelectorAll<HTMLElement>(
+        "[role='dialog'], [aria-modal='true'], dialog[open], .artdeco-modal",
+      )).filter(isVisible);
+      const dialog = dialogs[dialogs.length - 1];
+      const active = document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : document.body;
 
-    const nearestScrollable = (start: HTMLElement, boundary?: HTMLElement) => {
-      let element: HTMLElement | null = start;
-      while (element) {
-        if (isScrollable(element)) return element;
-        if (element === boundary) break;
-        element = element.parentElement;
+      const nearestScrollable = (start: HTMLElement, boundary?: HTMLElement) => {
+        let element: HTMLElement | null = start;
+        while (element) {
+          if (isScrollable(element)) return element;
+          if (element === boundary) break;
+          element = element.parentElement;
+        }
+        return null;
+      };
+
+      let target = dialog && dialog.contains(active)
+        ? nearestScrollable(active, dialog)
+        : null;
+      if (dialog && !target) {
+        const candidates = [dialog, ...Array.from(dialog.querySelectorAll<HTMLElement>("*"))]
+          .filter((element) => isVisible(element) && isScrollable(element));
+        target = candidates.sort(
+          (left, right) => (right.scrollHeight - right.clientHeight)
+            - (left.scrollHeight - left.clientHeight),
+        )[0] ?? null;
       }
-      return null;
-    };
+      target ??= nearestScrollable(active);
+      target ??= document.scrollingElement as HTMLElement | null;
+      if (!target) return;
 
-    let target = dialog && dialog.contains(active)
-      ? nearestScrollable(active, dialog)
-      : null;
-    if (dialog && !target) {
-      const candidates = [dialog, ...Array.from(dialog.querySelectorAll<HTMLElement>("*"))]
-        .filter((element) => isVisible(element) && isScrollable(element));
-      target = candidates.sort(
-        (left, right) => (right.scrollHeight - right.clientHeight)
-          - (left.scrollHeight - left.clientHeight),
-      )[0] ?? null;
-    }
-    target ??= nearestScrollable(active);
-    target ??= document.scrollingElement as HTMLElement | null;
-    if (!target) return;
-
-    const max = Math.max(0, target.scrollHeight - target.clientHeight);
-    const step = Math.max(48, Math.floor(target.clientHeight * 0.12));
-    const amount = scrollDirection.startsWith("half-")
-      ? Math.max(1, Math.floor(target.clientHeight / 2))
-      : step * multiplier;
-    const next = scrollDirection === "top"
-      ? 0
-      : scrollDirection === "bottom"
-        ? max
-        : scrollDirection === "up" || scrollDirection === "half-up"
-          ? Math.max(0, target.scrollTop - amount)
-          : Math.min(max, target.scrollTop + amount);
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      target.scrollTop = next;
-    } else {
-      // Let sites that already declare native smooth scrolling control their
-      // own animation instead of layering Glide's smooth behavior over it.
-      const behavior = getComputedStyle(target).scrollBehavior === "smooth"
-        ? "auto"
-        : "smooth";
-      target.scrollTo({ top: next, behavior });
-    }
-  }, { tab_id: tab.id, args: [direction, repeatMultiplier] });
+      const max = Math.max(0, target.scrollHeight - target.clientHeight);
+      const step = Math.max(48, Math.floor(target.clientHeight * 0.12));
+      const amount = scrollDirection.startsWith("half-")
+        ? Math.max(1, Math.floor(target.clientHeight / 2))
+        : step * multiplier;
+      const next = scrollDirection === "top"
+        ? 0
+        : scrollDirection === "bottom"
+          ? max
+          : scrollDirection === "up" || scrollDirection === "half-up"
+            ? Math.max(0, target.scrollTop - amount)
+            : Math.min(max, target.scrollTop + amount);
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        target.scrollTop = next;
+      } else {
+        // Let sites that already declare native smooth scrolling control their
+        // own animation instead of layering Glide's smooth behavior over it.
+        const behavior = getComputedStyle(target).scrollBehavior === "smooth"
+          ? "auto"
+          : "smooth";
+        target.scrollTo({ top: next, behavior });
+      }
+    }, { tab_id: tab.id, args: [direction, repeatMultiplier] });
+  } catch {
+    // Firefox's built-in PDF viewer is a privileged surface, so content.execute
+    // cannot inspect it. Pass equivalent native keys through to PDF.js instead.
+    const nativeKey = {
+      up: "<ArrowUp>",
+      down: "<ArrowDown>",
+      top: "<Home>",
+      bottom: "<End>",
+      "half-up": "<PageUp>",
+      "half-down": "<PageDown>",
+    }[direction];
+    const repeats = direction === "up" || direction === "down"
+      ? Math.max(1, repeatMultiplier)
+      : 1;
+    await glide.keys.send(nativeKey.repeat(repeats), { skip_mappings: true });
+  }
 };
-
 let lastScrollRepeat: {
   direction: "up" | "down";
   at: number;
@@ -446,7 +510,7 @@ const downloadHintedResource: glide.HintAction = async ({ content }) => {
     if (target instanceof HTMLMediaElement) {
       return target.currentSrc
         || target.src
-        || target.querySelector("source[src]")?.src
+        || target.querySelector<HTMLSourceElement>("source[src]")?.src
         || "";
     }
     return "";
@@ -506,10 +570,16 @@ const isGlideQuickmark = (value: unknown): value is GlideQuickmark => {
     && /^https?:\/\//i.test(item.url)
     && typeof item.title === "string";
 };
-const quickmarksReady = browser.storage.local.get(quickmarksStorageKey).then((saved) => {
-  const stored = saved[quickmarksStorageKey];
-  if (Array.isArray(stored)) quickmarks = stored.filter(isGlideQuickmark);
-}).catch((error) => console.warn("Could not load Glide quickmarks", error));
+const quickmarksReady = new Promise<void>((resolve) => {
+  glide.autocmds.create("ConfigLoaded", () => {
+    void browser.storage.local.get(quickmarksStorageKey).then((saved) => {
+      const stored = saved[quickmarksStorageKey];
+      if (Array.isArray(stored)) quickmarks = stored.filter(isGlideQuickmark);
+    }).catch((error) => {
+      console.warn("Could not load Glide quickmarks", error);
+    }).finally(resolve);
+  });
+});
 
 const saveQuickmark = async (nameInput: string) => {
   const name = nameInput.trim();
@@ -596,16 +666,22 @@ const isGlideScrollMark = (value: unknown): value is GlideScrollMark => {
     && typeof mark.x === "number"
     && typeof mark.y === "number";
 };
-const scrollMarksReady = browser.storage.local.get(scrollMarksStorageKey).then((saved) => {
-  const stored = saved[scrollMarksStorageKey];
-  if (typeof stored === "object" && stored !== null && !Array.isArray(stored)) {
-    scrollMarks = Object.fromEntries(
-      Object.entries(stored).filter(([key, mark]) =>
-        /^[a-z]$/i.test(key) && isGlideScrollMark(mark),
-      ),
-    ) as Record<string, GlideScrollMark>;
-  }
-}).catch((error) => console.warn("Could not load Glide scroll marks", error));
+const scrollMarksReady = new Promise<void>((resolve) => {
+  glide.autocmds.create("ConfigLoaded", () => {
+    void browser.storage.local.get(scrollMarksStorageKey).then((saved) => {
+      const stored = saved[scrollMarksStorageKey];
+      if (typeof stored === "object" && stored !== null && !Array.isArray(stored)) {
+        scrollMarks = Object.fromEntries(
+          Object.entries(stored).filter(([key, mark]) =>
+            /^[a-z]$/i.test(key) && isGlideScrollMark(mark),
+          ),
+        ) as Record<string, GlideScrollMark>;
+      }
+    }).catch((error) => {
+      console.warn("Could not load Glide scroll marks", error);
+    }).finally(resolve);
+  });
+});
 
 const saveScrollMark = async (key: string) => {
   await scrollMarksReady;
@@ -670,18 +746,39 @@ const jumpToScrollMark = async (key: string) => {
     if (!tab.url || documentUrl(tab.url) !== documentUrl(mark.url)) {
       await navigateToScrollMark(tab.id, mark.url);
     }
-    await glide.content.execute((left, top) => {
-      const root = document.documentElement;
-      const oldBehavior = root.style.getPropertyValue("scroll-behavior");
-      const oldPriority = root.style.getPropertyPriority("scroll-behavior");
-      root.style.setProperty("scroll-behavior", "auto", "important");
-      window.scrollTo(left, top);
-      if (oldBehavior) {
-        root.style.setProperty("scroll-behavior", oldBehavior, oldPriority);
-      } else {
-        root.style.removeProperty("scroll-behavior");
+    let restored = false;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      restored = await glide.content.execute((left, top) => {
+        const root = document.documentElement;
+        const oldBehavior = root.style.getPropertyValue("scroll-behavior");
+        const oldPriority = root.style.getPropertyPriority("scroll-behavior");
+        root.style.setProperty("scroll-behavior", "auto", "important");
+        try {
+          window.scrollTo(left, top);
+          const pageWidth = Math.max(root.scrollWidth, document.body?.scrollWidth ?? 0);
+          const pageHeight = Math.max(root.scrollHeight, document.body?.scrollHeight ?? 0);
+          const maxX = Math.max(0, pageWidth - window.innerWidth);
+          const maxY = Math.max(0, pageHeight - window.innerHeight);
+          return maxX >= left - 2
+            && maxY >= top - 2
+            && Math.abs(window.scrollX - left) < 2
+            && Math.abs(window.scrollY - top) < 2;
+        } finally {
+          if (oldBehavior) {
+            root.style.setProperty("scroll-behavior", oldBehavior, oldPriority);
+          } else {
+            root.style.removeProperty("scroll-behavior");
+          }
+        }
+      }, { tab_id: tab, args: [mark.x, mark.y] });
+      if (restored) break;
+      if (attempt < 19) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 150));
       }
-    }, { tab_id: tab, args: [mark.x, mark.y] });
+    }
+    if (!restored) {
+      console.warn(`Scroll mark ${key} could not reach its saved position after page load`);
+    }
   } catch (error) {
     console.warn(`Could not jump to scroll mark ${key}`, error);
   }
@@ -742,6 +839,20 @@ glide.keymaps.set(escapeModes, "<Esc>", async () => {
 const unifiedExtensionsButton = document.getElementById("unified-extensions-button");
 unifiedExtensionsButton?.removeAttribute("hidden");
 unifiedExtensionsButton?.setAttribute("tooltiptext", "Extensions");
+
+// To Google Translate has no toolbar action, but its page command opens this
+// same Google Translate URL. Keep that flow available on Alt+Shift+T.
+const translateCurrentPage = async () => {
+  const tab = await glide.tabs.active();
+  if (!tab.url || !/^https?:\/\//i.test(tab.url)) return;
+
+  const targetLanguage = (navigator.language || "en").toLowerCase().split("-")[0];
+  const translateUrl = new URL("https://translate.google.com/translate");
+  translateUrl.searchParams.set("sl", "auto");
+  translateUrl.searchParams.set("tl", targetLanguage || "en");
+  translateUrl.searchParams.set("u", tab.url);
+  await browser.tabs.create({ active: true, url: translateUrl.href });
+};
 
 // Keep Firefox's native Downloads control and remove state left by the retired
 // custom progress and result indicators.
@@ -856,6 +967,9 @@ glide.keymaps.set(switchModes, "<A-e>", async () => {
 }, { description: "Open attached Extensions panel" });
 glide.keymaps.set(switchModes, "<A-S-e>", toggleExtensionPicker, {
   description: "Toggle the text-based extension picker",
+});
+glide.keymaps.set(switchModes, "<A-S-t>", translateCurrentPage, {
+  description: "Translate the current page with Google Translate",
 });
 glide.keymaps.set(switchModes, "<A-C-e>", async () => {
   await browser.tabs.create({ active: true, url: "about:addons" });
@@ -1044,19 +1158,21 @@ const tabSaverState: TabSaverState = {
 };
 tabSaverGlobals.larbsTabSaver = tabSaverState;
 
-tabSaverState.ready = Promise.resolve().then(
-  () => browser.storage.local.get(tabSaverStorageKey),
-).then((saved) => {
-  const mode = saved[tabSaverStorageKey];
-  if (
-    !tabSaverState.userSelectedMode
-    && typeof mode === "string"
-    && mode in tabSaverPresets
-  ) {
-    tabSaverState.mode = mode as TabSaverMode;
-  }
-}).catch((error) => {
-  console.warn("Could not load the saved tab memory preset", error);
+tabSaverState.ready = new Promise<void>((resolve) => {
+  glide.autocmds.create("ConfigLoaded", () => {
+    void browser.storage.local.get(tabSaverStorageKey).then((saved) => {
+      const mode = saved[tabSaverStorageKey];
+      if (
+        !tabSaverState.userSelectedMode
+        && typeof mode === "string"
+        && mode in tabSaverPresets
+      ) {
+        tabSaverState.mode = mode as TabSaverMode;
+      }
+    }).catch((error) => {
+      console.warn("Could not load the saved tab memory preset", error);
+    }).finally(resolve);
+  });
 });
 
 const tabIsOldEnoughToUnload = (

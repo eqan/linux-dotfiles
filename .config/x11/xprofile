@@ -9,18 +9,22 @@ xrandr --dpi 186
 
 # Load the LARBS X resources (including Xft DPI) before starting dwm.
 xrdb -merge "${XDG_CONFIG_HOME:-$HOME/.config}/x11/xresources"
-# Swap Escape and Caps Lock in X; keep the Menu key mapped to Super_R.
-setxkbmap -option "" \
-	-option terminate:ctrl_alt_bksp \
-	-option caps:swapescape \
-	-option altwin:menu_win
-# Preserve the existing X11 key-repeat timing without running a remap daemon.
-xset r rate 300 50
+# Caps tap is Escape; holding Caps is the dwm modifier. Physical Escape still
+# toggles Caps Lock, and the right-side Menu key remains an alternate modifier.
+"$HOME/.local/bin/remaps"
 # Prefer the user-built suckless programs and desktop helpers. Status modules
 # live in their own directory, so dwmblocks must be able to resolve `sb-*`.
 export PATH="$HOME/.local/bin/statusbar:$HOME/.local/bin:$PATH"
+# Keep Claude Code's conversation in st's native scrollback for Alt+j/k.
+# Claude ignores this variable when it is placed in settings.json.
+export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
 # Make graphical sudo requests use the masked dmenu password prompt.
 export SUDO_ASKPASS="$HOME/.local/bin/dmenupass"
+# Route HTTPS credentials and SSH key passphrases through dmenu in this session.
+export GIT_ASKPASS="$HOME/.local/bin/git-askpass"
+export GIT_TERMINAL_PROMPT=0
+export SSH_ASKPASS="$HOME/.local/bin/dmenupass"
+export SSH_ASKPASS_REQUIRE=force
 # Start or restore the selected blue-light filter mode after X has a display.
 nightlight restore >/dev/null 2>&1 &
 # Make the configured zsh startup files available to terminals launched by dwm.

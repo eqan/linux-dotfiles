@@ -68,6 +68,9 @@ preexec() { echo -ne '\e[5 q' ;}
 # ahead of system binaries in every interactive shell.
 export PATH="$HOME/.local/bin/statusbar:$HOME/.local/bin:$HOME/.local/share/cargo/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin:/sbin:$PATH"
 
+# Keep Claude Code's conversation in st's native scrollback for Alt+j/k.
+export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
+
 # Use lf to switch directories and bind it to ctrl-o
 lfcd () {
     tmp="$(mktemp -uq)"

@@ -9,7 +9,8 @@ python3 - "$HOME/.codex/config.toml" \
 	"${XDG_CONFIG_HOME:-$HOME/.config}/cursor/cli-config.json" \
 	"$HOME/.claude/settings.json" \
 	"$HOME/.gemini/settings.json" \
-	"$HOME/.aider.conf.yml" <<'PY'
+	"$HOME/.aider.conf.yml" \
+	"$HOME/.claude/keybindings.json" <<'PY'
 import json
 import os
 import re
@@ -136,6 +137,33 @@ document["editorMode"] = "vim"
 document.setdefault("env", {})["DISABLE_UPDATES"] = "1"
 atomic_write(claude_path, json.dumps(document, indent=2, ensure_ascii=False) + "\n", mode)
 
+keybindings_path = Path(sys.argv[8])
+keybindings_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+if keybindings_path.exists():
+	document = json.loads(keybindings_path.read_text(encoding="utf-8"))
+	mode = stat.S_IMODE(keybindings_path.stat().st_mode)
+else:
+	document = {
+		"$schema": "https://www.schemastore.org/claude-code-keybindings.json",
+		"bindings": [],
+	}
+	mode = 0o600
+
+context_bindings = document.setdefault("bindings", [])
+if not isinstance(context_bindings, list):
+	raise SystemExit("Claude Code keybindings.json has an invalid 'bindings' value")
+
+def set_claude_binding(context, key, action):
+	block = next((item for item in context_bindings if item.get("context") == context), None)
+	if block is None:
+		block = {"context": context, "bindings": {}}
+		context_bindings.append(block)
+	block.setdefault("bindings", {})[key] = action
+
+set_claude_binding("Global", "ctrl+o", None)
+set_claude_binding("Chat", "ctrl+o", "command:copy")
+atomic_write(keybindings_path, json.dumps(document, indent=2, ensure_ascii=False) + "\n", mode)
+
 gemini_path = Path(sys.argv[6])
 gemini_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 if gemini_path.exists():
@@ -169,5 +197,5 @@ else:
 	lines[aider_option] = f"{prefix}: true" + (f" #{comment.lstrip()}" if marker else "") + ending
 atomic_write(aider_path, "".join(lines), mode)
 
-print("Configured Vim input for Claude Code, Codex, Cursor Agent, Grok Build, Gemini CLI, and Aider.")
+print("Configured Claude Code Ctrl+O copy and Vim input for the supported coding agents.")
 PY

@@ -2053,7 +2053,8 @@ reallocbuf:
 	}
 	/* 1. shortcuts */
 	for (bp = shortcuts; bp < shortcuts + LEN(shortcuts); bp++) {
-		if (ksym == bp->keysym && match(bp->mod, e->state)) {
+		if (ksym == bp->keysym && match(bp->mod, e->state) &&
+		    !(tisaltscreen() && (ksym == XK_j || ksym == XK_k))) {
 			bp->func(&(bp->arg));
 			goto cleanup;
 		}

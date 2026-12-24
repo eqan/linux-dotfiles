@@ -1,0 +1,31 @@
+#!/bin/sh
+# Route GitHub CLI and Git credential lookups through the dmenu keyring unlock.
+
+set -eu
+
+[ -x "$HOME/.local/bin/gh" ] || {
+	echo 'Missing dmenu-aware GitHub CLI wrapper.' >&2
+	exit 1
+}
+[ -x "$HOME/.local/bin/unlock-keyring-dmenu" ] || {
+	echo 'Missing dmenu keyring unlock helper.' >&2
+	exit 1
+}
+[ -x /usr/bin/gh ] || {
+	echo 'GitHub CLI is not installed at /usr/bin/gh.' >&2
+	exit 1
+}
+
+helper='!$HOME/.local/bin/gh auth git-credential'
+git config --global --replace-all credential.helper "$helper"
+
+# Reset inherited helpers per host, then use the dmenu-aware GitHub CLI helper.
+for host in 'https://github.com' 'https://gist.github.com'; do
+	key="credential.$host.helper"
+	git config --global --unset-all "$key" 2>/dev/null || true
+	git config --global --add "$key" ''
+	git config --global --add "$key" "$helper"
+done
+
+# A password in Git config is neither used by gh nor protected by the keyring.
+git config --global --unset-all user.password 2>/dev/null || true

@@ -1,7 +1,7 @@
 #!/bin/sh
 
 # Displays the current keyboard layout and changes it from the statusbar.
-# Reapply the XKB options after a layout change so Caps/Escape remain swapped.
+# Reapply the XKB options and dual-role Caps mapping after a layout change.
 
 kb="$(setxkbmap -query | while read -r key value; do
 	[ "$key" = "layout:" ] && { echo "$value"; break ;}
@@ -21,6 +21,7 @@ case $BLOCK_BUTTON in
 		-option caps:swapescape \
 		-option altwin:menu_win \
 		"$kb_choice"
+	"$HOME/.local/bin/remaps"
 	pkill -RTMIN+30 "${STATUSBAR:-dwmblocks}" ;;
 	3) notify-send "⌨  Keyboard/language module" "Current layout: $kb
 - Left click to change keyboard." ;;

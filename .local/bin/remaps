@@ -1,8 +1,30 @@
 #!/bin/sh
 
-# Reapply the X keyboard mappings and key repeat settings.
-xset r rate 300 50
-setxkbmap -option "" \
+# Caps taps Escape; held Caps is a unique Mod4 key. Physical Escape remains
+# Caps Lock through the existing swap. Keep the active layout when reapplying.
+keyboard=$(setxkbmap -query)
+model=$(printf '%s\n' "$keyboard" | awk '$1 == "model:" { $1 = ""; sub(/^[[:space:]]+/, ""); print; exit }')
+layout=$(printf '%s\n' "$keyboard" | awk '$1 == "layout:" { $1 = ""; sub(/^[[:space:]]+/, ""); print; exit }')
+variant=$(printf '%s\n' "$keyboard" | awk '$1 == "variant:" { $1 = ""; sub(/^[[:space:]]+/, ""); print; exit }')
+[ -n "$model" ] || model=pc105
+[ -n "$layout" ] || layout=us
+
+setxkbmap -model "$model" -layout "$layout" -variant "$variant" -option "" \
 	-option terminate:ctrl_alt_bksp \
 	-option caps:swapescape \
 	-option altwin:menu_win
+
+caps_keycode=$(xmodmap -pke | awk '$1 == "keycode" && $4 == "Escape" { print $2; exit }')
+[ -n "$caps_keycode" ] || {
+	echo 'Could not find the Caps Lock key after applying caps:swapescape.' >&2
+	exit 1
+}
+xmodmap -e "keycode $caps_keycode = Hyper_R" -e 'add mod4 = Hyper_R'
+# xcape needs Escape to resolve to a keycode. Use the currently unassigned
+# X keycode 248 for its synthetic tap so the physical Escape can stay Caps Lock.
+xmodmap -e 'keycode 248 = Escape'
+pkill -x xcape 2>/dev/null || true
+xcape -t 1200 -e 'Hyper_R=Escape'
+
+# Reapply the X11 key repeat timing.
+xset r rate 300 50

@@ -47,10 +47,10 @@ sudo pacman -Syu --needed --noconfirm \
 	bluez bluez-utils gammastep ly os-prober networkmanager \
 	linux-lts pacman-contrib timeshift cronie grub efibootmgr \
 	xorg-server xorg-xinit xorg-xrandr xorg-xsetroot xorg-xrdb xorg-xprop \
-	xorg-xset xorg-xmodmap xorg-setxkbmap xorg-xinput xf86-input-synaptics \
+	xorg-xset xorg-xmodmap xorg-setxkbmap xorg-xinput xcape xf86-input-synaptics \
 	libx11 libxft libxinerama libxfixes libxrender libxext libxrandr libxcb \
 	xcb-util xcb-util-renderutil xcb-util-wm \
-	freetype2 fontconfig harfbuzz pkgconf gtk3 sqlite gmime3 libutf8proc \
+	freetype2 fontconfig harfbuzz pkgconf gtk3 sqlite gmime3 libutf8proc libinih \
 	dunst unclutter xwallpaper xclip xdotool \
 	maim nsxiv slop tesseract tesseract-data-eng arandr bc psmisc \
 	fastfetch screenkey slock pulsemixer shellcheck calcurse gnome-keyring \
@@ -94,6 +94,7 @@ yay -S --needed \
 install -Dm600 "$HOME/.config/gnupg/gpg-agent.conf" "$HOME/.gnupg/gpg-agent.conf"
 install -Dm600 "$HOME/.config/gnupg/pinentry-dmenu.conf" "$HOME/.gnupg/pinentry-dmenu.conf"
 gpgconf --reload gpg-agent
+"$HOME/.config/larbs/configure-github-dmenu"
 
 if [ "$init_mode" = openrc ]; then
 	# The AUR binary links libsystemd; build this small backend against
@@ -226,11 +227,12 @@ for helper in \
 	camview camview-box clipboard-copy clipboard-images \
 	displayselect dmenurecord dmenuunicode lfub mounter nightlight \
 	pauseallmpv remaps ros2box setbg shortcuts-edit shortcuts-menu \
-	shutdown sysact td-toggle topdf torwrap unmounter glide glide-browser-optimized \
+	shutdown sysact td-toggle topdf torwrap unmounter power-mode glide glide-browser-optimized \
 	statusbar/sb-battery statusbar/sb-bluetooth statusbar/sb-brightness \
 	statusbar/sb-camera statusbar/sb-clipboard statusbar/sb-clock \
 	statusbar/sb-cpu statusbar/sb-internet statusbar/sb-kbselect statusbar/sb-memory statusbar/sb-recording statusbar/sb-weather \
-	statusbar/sb-nightlight statusbar/sb-volume weather-location weather-map-base weather-radar; do
+	statusbar/sb-nightlight statusbar/sb-power statusbar/sb-volume weather-location weather-map-base weather-radar \
+	gh git-askpass unlock-keyring-dmenu; do
 	[ -x "$HOME/.local/bin/$helper" ] || {
 		echo "Missing executable helper: $HOME/.local/bin/$helper" >&2
 		exit 1

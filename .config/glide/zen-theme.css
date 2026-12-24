@@ -19,11 +19,21 @@
 }
 
 /* Keep the browser toolbar focused on navigation and the address/search bar. */
-#nav-bar-customization-target > toolbarbutton:not(#sidebar-button):not(#back-button):not(#forward-button):not(#reload-button):not(#stop-button):not(#PanelUI-menu-button):not(#downloads-button):not(#unified-extensions-button):not(#glide-toolbar-mode-button),
-#nav-bar-customization-target > toolbaritem:not(#stop-reload-button):not(#urlbar-container),
+#nav-bar-customization-target > toolbarbutton:not(#sidebar-button):not(#back-button):not(#forward-button):not(#reload-button):not(#stop-button):not(#PanelUI-menu-button):not(#downloads-button):not(#unified-extensions-button):not(#glide-toolbar-mode-button):not(#adnauseam_rednoise_org-browser-action):not(#translations-button),
+#nav-bar-customization-target > toolbaritem:not(#stop-reload-button):not(#urlbar-container):not(#adnauseam_rednoise_org-browser-action):not(#translations-button),
 #star-button-box,
-#star-button,
-#translations-button {
+#star-button {
+  display: none !important;
+}
+
+/* Let the URL bar occupy the free width before the toolbar controls. */
+#nav-bar-customization-target {
+  padding-inline-end: 188px !important;
+}
+
+#customizableui-special-spring1,
+#customizableui-special-spring2,
+#vertical-spacer {
   display: none !important;
 }
 
@@ -59,14 +69,42 @@
   border-radius: 5px !important;
 }
 
-/* Keep one unified Extensions button beside the mode label for site exceptions. */
-#unified-extensions-button {
+/* Keep the blocker, extensions, and downloads beside mode. */
+#adnauseam_rednoise_org-browser-action {
   display: -moz-box !important;
   visibility: visible !important;
   opacity: 1 !important;
   box-sizing: border-box !important;
   position: absolute !important;
   inset-inline-end: 80px !important;
+  inset-block-start: 50% !important;
+  transform: translateY(-50%) !important;
+  z-index: 2 !important;
+  flex: none !important;
+  width: 28px !important;
+  min-width: 28px !important;
+  max-width: 28px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 5px !important;
+}
+
+#adnauseam_rednoise_org-browser-action .toolbarbutton-icon {
+  width: 18px !important;
+  height: 18px !important;
+  margin: 0 auto !important;
+}
+
+/* Keep the unified Extensions button beside the pinned actions. */
+#unified-extensions-button {
+  display: -moz-box !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  box-sizing: border-box !important;
+  position: absolute !important;
+  inset-inline-end: 120px !important;
   inset-block-start: 50% !important;
   transform: translateY(-50%) !important;
   z-index: 2 !important;
@@ -87,7 +125,7 @@
   opacity: 1 !important;
   box-sizing: border-box !important;
   position: absolute !important;
-  inset-inline-end: 112px !important;
+  inset-inline-end: 152px !important;
   inset-block-start: 50% !important;
   transform: translateY(-50%) !important;
   z-index: 2 !important;
@@ -176,14 +214,20 @@
   display: -moz-box !important;
   visibility: visible !important;
   opacity: 1 !important;
-  width: 16px !important;
-  height: 16px !important;
+  width: 18px !important;
+  height: 18px !important;
   list-style-image: none !important;
   background-color: var(--toolbar-color, var(--glide-fg, currentColor)) !important;
   mask-image: var(--larbs-extension-icon) !important;
   mask-position: center !important;
   mask-repeat: no-repeat !important;
   mask-size: contain !important;
+}
+
+#downloads-button .toolbarbutton-icon {
+  width: 18px !important;
+  height: 18px !important;
+  margin: 0 auto !important;
 }
 
 /* Match the Add-ons Manager tab icon to the unified Extensions toolbar icon. */
@@ -217,11 +261,9 @@
 #urlbar-container {
   flex: 1 1 0 !important;
   width: 0 !important;
-  min-width: 160px !important;
+  min-width: 180px !important;
   max-width: none !important;
-  /* Reserve the Downloads button's 28px width plus its 112px right offset,
-   * keeping the page-action/transcription area clear of the button. */
-  margin-inline-end: 140px !important;
+  margin: 0 !important;
 }
 
 #urlbar {

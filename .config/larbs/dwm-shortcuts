@@ -7,8 +7,8 @@ Mod+Shift+F1	Help	Edit the active shortcut catalog in Neovim
 Mod+F2	Media	Search YouTube with dmenu and play the selected result in mpv
 Mod+Shift+F2	Weather	Open the recent RainViewer precipitation radar in mpv
 Mod+g	Notes	Open the Glues notebook in st
-Super	Keyboard	Mod means the Super / Windows key
-Escape / CapsLock	Keyboard	Swapped in X and the text console
+Super	Keyboard	Mod means Super / Windows or held Caps Lock
+CapsLock	Keyboard	Tap for Escape; hold as dwm Mod. Physical Escape toggles Caps Lock.
 Menu key	Keyboard	Acts as an alternate Super key
 Mod+grave	Text	Open emoji picker and copy selected emoji to clipboard
 Mod+Insert	Text	Choose a saved text snippet to type
@@ -95,10 +95,11 @@ Mod+F7	Downloads	Toggle Transmission daemon
 Mod+F8	Email	Sync mail
 Mod+F9	Drives	Mount a drive
 Mod+F10	Drives	Unmount a drive
+Mod+Shift+F10	Power	Cycle automatic, power-saver, and balanced display/CPU profiles
 Mod+F11	Camera	Open Insta360 Link 2C 4K viewer
 Mod+Shift+F11	Display	Toggle night mode / blue light filter
 Mod+Shift+b	Windows	Toggle dwm status bar
-Mod+F12	Keyboard	Reapply Escape/Caps Lock swap and Menu key mapping
+Mod+F12	Keyboard	Reapply the dual-role Caps Mod and Menu key mappings
 Mod+Shift+c	Camera	Toggle floating camera preview
 Mod+Shift+s	Screenshots	Open screenshot actions; saved captures go in ~/screenshot
 Print	Screenshots	Save full-screen capture in ~/screenshot
@@ -119,6 +120,7 @@ MouseWheel on workspace bar	Workspaces	View previous / next workspace
 Mouse2 on root	Windows	Toggle dwm status bar
 Shift+Mouse3 on status bar	Status bar	Open dwmblocks config in Neovim
 Left-click Night light status icon	Display	Choose Night or Off
+Left-click power profile status icon	Power	Cycle automatic, power-saver, and balanced profiles; right-click to choose directly
 Left-click network status icon	Network	Open wlctl; use j/k to navigate
 Click a status icon	Status bar	Run that widget’s click action
 Mod+Mouse2	Gaps	Restore default gaps
@@ -131,6 +133,7 @@ Mod+Mouse3 on workspace tag	Workspaces	Toggle that tag on focused window
 Zsh Esc	Shell	Switch from insert mode to vi command mode
 Zsh i	Shell	Return to insert mode
 Ctrl+o	Shell	Open lf and change to its last directory on exit
+Ctrl+o (Claude Code)	AI agents	Copy Claude Code's latest response to the clipboard
 Ctrl+a	Shell	Open the bc calculator
 Ctrl+f	Shell	Choose a directory with fzf and cd to it
 Ctrl+e	Shell	Edit the current command line in Neovim
@@ -163,6 +166,7 @@ Alt+p (Neovim)	Neovim	Preview Markdown, LaTeX, or HTML
 Alt+c (Neovim)	Neovim	Compile the current file
 Ctrl+s (Neovim)	Neovim	Save the current buffer
 Ctrl+Backslash then Ctrl+n (Neovim)	Neovim	Leave terminal input mode
+Ctrl+o (Claude Code)	AI agents	Copy Claude Code's most recent response to the clipboard
 Ctrl+h / Ctrl+j / Ctrl+k / Ctrl+l (Neovim)	Neovim	Move between splits
 Alt+l then r / a / d (Neovim)	Neovim	Rename symbol / code action / diagnostic (LSP)
 Ctrl+j / Ctrl+k (Neovim Insert mode)	Neovim	Move through completion suggestions; Ctrl+y accepts the selected suggestion
