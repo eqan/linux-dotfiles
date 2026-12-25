@@ -90,6 +90,12 @@ check 'Mod+w launches wlctl and the network status block opens it' sh -c 'shortc
 check 'dwm preview tiling key tool is installed' command -v xdotool
 check 'Neovim preview runtime tools are installed' sh -c 'command -v nvim >/dev/null && command -v tectonic >/dev/null && command -v groff >/dev/null && command -v lowdown >/dev/null && command -v zathura >/dev/null'
 check 'native mail and clipboard helpers are installed' sh -c 'test -x "$HOME/.local/bin/clipboard-images" && test -x "$HOME/.local/bin/neomutt-address-query" && test -x "$HOME/.local/bin/mail-address-index" && pacman -Q sqlite gmime3 libutf8proc >/dev/null'
+
+mutt_config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/mutt"
+if [ -f "$mutt_config_dir/muttrc" ]; then
+	check 'tracked NeoMutt shared settings are installed' test -s "$mutt_config_dir/x210ai.muttrc"
+	check 'NeoMutt loads the tracked shared settings' grep -Fqx "source \"$mutt_config_dir/x210ai.muttrc\"" "$mutt_config_dir/muttrc"
+fi
 check 'Mermaid PDF preview dependencies are available' sh -c 'command -v node >/dev/null && command -v npx >/dev/null && command -v chromium >/dev/null && command -v pdftocairo >/dev/null && command -v ps2pdf >/dev/null && test -x "$HOME/.local/bin/markdown-mermaid"'
 check 'ShellCheck for the Neovim lint shortcut is installed' command -v shellcheck
 check 'Neovim LaTeX preview plugin is installed' test -d "$HOME/.config/nvim/plugged/vimtex"

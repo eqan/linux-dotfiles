@@ -17,95 +17,12 @@ configure_pull_only() {
 	fi
 }
 
-configure_reply_compose_keys() {
-	muttrc="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/muttrc"
-	[ -f "$muttrc" ] || return 0
-	for key_binding in \
-		'bind index,pager r reply' \
-		'bind index,pager R group-reply' \
-		'bind index,pager m mail' \
-		'bind compose y send-message'; do
-		if ! grep -Fqx "$key_binding" "$muttrc"; then
-			printf '%s\n' "$key_binding" >>"$muttrc"
-		fi
-	done
-}
-
-configure_translation_key() {
-	muttrc="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/muttrc"
-	[ -f "$muttrc" ] || return 0
-	translation_macro='macro index,pager <F9> "<pipe-message>neomutt-translate<enter>" "translate message to English"'
-	sed -i '/^macro index,pager <F9> .*translate message to English/d' "$muttrc"
-	printf '%s\n' "$translation_macro" >>"$muttrc"
-}
-
 configure_copy_keys() {
-	muttrc="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/muttrc"
-	[ -f "$muttrc" ] || return 0
+	account_config=$1
+	[ -f "$account_config" ] || return 0
 	mail_root="${XDG_DATA_HOME:-$HOME/.local/share}/mail/$email"
-	sed -i '/^set pipe_decode = /d' "$muttrc"
-	sed -i '/^set pipe_sep = /d' "$muttrc"
-	sed -i '/^macro index,pager <F6> .*copy current email content$/d' "$muttrc"
-	sed -i '/^macro index,pager <Esc><F6> .*copy current response thread$/d' "$muttrc"
-	sed -i '/^macro index <Esc><F6> .*copy current response thread$/d' "$muttrc"
-	printf '%s\n' \
-		'set pipe_decode = no' \
-		'macro index,pager <F6> "<pipe-message>neomutt-copy-content<enter>" "copy current email content"' \
-		"macro index,pager <Esc><F6> \"<pipe-message>neomutt-copy-content --thread --mail-root=$mail_root<enter>\" \"copy current response thread\"" >>"$muttrc"
-}
-
-configure_thread_navigation_key() {
-	muttrc="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/muttrc"
-	[ -f "$muttrc" ] || return 0
-	sed -i '/^set sort = /d' "$muttrc"
-	sed -i '/^set sort_aux = /d' "$muttrc"
-	sed -i '/^set use_threads = /d' "$muttrc"
-	sed -i '/^set collapse_all = /d' "$muttrc"
-	sed -i '/^set pager_read_delay = /d' "$muttrc"
-	sed -i '/^set narrow_tree = /d' "$muttrc"
-	sed -i '/^set hide_thread_subject = /d' "$muttrc"
-	sed -i '/^bind index v collapse-thread$/d' "$muttrc"
-	sed -i '/^macro index <F7> /d' "$muttrc"
-	sed -i '/^macro pager <F7> /d' "$muttrc"
-	sed -i '/^macro index,pager <F7> /d' "$muttrc"
-	sed -i '/^macro index <enter> /d' "$muttrc"
-	sed -i '/^bind index <F4> display-message$/d' "$muttrc"
-	for key in F10 F11 F12; do
-		sed -i "/^macro index <$key> /d" "$muttrc"
-	done
-	sed -i '/^set pager_index_lines = /d' "$muttrc"
-	thread_restore_file="${XDG_CACHE_HOME:-$HOME/.cache}/neomutt-thread-restore.rc"
-	thread_capture='<enter-command>set pipe_split=yes<enter><shell-escape>neomutt-thread-view begin<enter><tag-prefix-cond><pipe-message>neomutt-thread-view before<enter><end-cond><untag-pattern>~T<enter><pipe-message>neomutt-thread-view anchor<enter><tag-thread><tag-prefix><pipe-message>neomutt-thread-view thread<enter><untag-pattern>~T<enter><enter-command>set pipe_split=no<enter><shell-escape>neomutt-thread-view '
-	thread_index="${thread_capture}restore-index<enter><enter-command>source $thread_restore_file<enter>"
-	thread_pager="<exit>${thread_capture}restore-pager<enter><enter-command>source $thread_restore_file<enter>"
-	printf '%s\n' \
-		'set use_threads = threads' \
-		'set sort = reverse-last-date' \
-		'set sort_aux = reverse-last-date' \
-		'set collapse_all = no' \
-		'set pager_read_delay = 0' \
-		'set narrow_tree = yes' \
-		'set hide_thread_subject = no' \
-		"macro index <F7> \"$thread_index\" \"browse current thread\"" \
-		"macro index <enter> \"$thread_index\" \"open latest message in conversation\"" \
-		'bind index <F4> display-message' \
-		"macro pager <F7> \"$thread_pager\" \"browse current thread\"" >>"$muttrc"
-}
-
-configure_startup_sync() {
-	muttrc="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/muttrc"
-	[ -f "$muttrc" ] || return 0
-	if ! grep -Fqx 'set mail_check = 10' "$muttrc"; then
-		printf '%s\n' 'set mail_check = 10' >>"$muttrc"
-	fi
-	if ! grep -Fqx 'set timeout = 10' "$muttrc"; then
-		printf '%s\n' 'set timeout = 10' >>"$muttrc"
-	fi
-	# Keep mail-sync's status text out of NeoMutt's command parser. The
-	# backtick output is parsed as an `echo` command, so semicolons in status
-	# messages can otherwise become NeoMutt command separators.
-	sed -i '/^startup-hook .*mail-sync --startup/d' "$muttrc"
-	printf '%s\n' "startup-hook 'echo \`mail-sync --startup >/dev/null 2>&1\`'" >>"$muttrc"
+	sed -i '/^macro index,pager <Esc><F6> .*copy current response thread$/d' "$account_config"
+	printf '%s\n' "macro index,pager <Esc><F6> \"<pipe-message>neomutt-copy-content --thread --mail-root=$mail_root<enter>\" \"copy current response thread\"" >>"$account_config"
 }
 
 configure_background_sync_keys() {
@@ -127,74 +44,12 @@ configure_msmtp_password_store() {
 	sed -i "s|^passwordeval \"pass |passwordeval \"PASSWORD_STORE_DIR=$PASSWORD_STORE_DIR pass |" "$msmtp_config"
 }
 
-configure_editor() {
-	muttrc="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/muttrc"
-	[ -f "$muttrc" ] || return 0
-	if command -v neomutt-editor >/dev/null 2>&1; then
-		sed -i '/^set editor = /d' "$muttrc"
-		printf '%s\n' 'set editor = "neomutt-editor"' >>"$muttrc"
-		return 0
-	fi
-	for editor_candidate in nvim vim vi; do
-		if command -v "$editor_candidate" >/dev/null 2>&1; then
-			if ! grep -Fqx "set editor = \"$editor_candidate\"" "$muttrc"; then
-				printf 'set editor = "%s"\n' "$editor_candidate" >>"$muttrc"
-			fi
-			return 0
-		fi
-	done
-}
-
-configure_address_query() {
-	muttrc="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/muttrc"
-	[ -f "$muttrc" ] || return 0
-	contacts_aliases="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/contacts.muttrc"
-	mkdir -p "$(dirname "$contacts_aliases")"
-	[ -f "$contacts_aliases" ] || : >"$contacts_aliases"
-	chmod 600 "$contacts_aliases"
-	sed -i '/^set query_command = /d' "$muttrc"
-	sed -i '/^set alias_sort = /d' "$muttrc"
-	sed -i '/^set edit_headers = /d' "$muttrc"
-	sed -i '/^set auto_edit = /d' "$muttrc"
-	printf '%s\n' \
-		'set query_command = "neomutt-address-query %s"' \
-		'set alias_sort = unsorted' \
-		'set edit_headers = no' \
-		'set auto_edit = no' >>"$muttrc"
-	contacts_source="source \"$contacts_aliases\""
-	if ! grep -Fqx "$contacts_source" "$muttrc"; then
-		printf '%s\n' "$contacts_source" >>"$muttrc"
-	fi
-}
-
 configure_sendmail_contact_capture() {
 	account_config=$1
 	[ -f "$account_config" ] || return 0
 	# Keep each account's msmtp options while recording contacts only after SMTP
 	# succeeds. The wrapper streams the message unchanged and retains headers only.
 	sed -i 's/^set sendmail = "msmtp /set sendmail = "neomutt-sendmail /' "$account_config"
-}
-
-configure_lf_attach_key() {
-	muttrc="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/muttrc"
-	[ -f "$muttrc" ] || return 0
-	command -v lf >/dev/null 2>&1 || return 0
-	# Remove the earlier uppercase lf shortcut when upgrading existing configs.
-	sed -i '/^macro compose A .*Attach files with lf/d' "$muttrc"
-	sed -i '/^bind compose \\eA attach-message$/d' "$muttrc"
-	sed -i 's/-- NeoMutt: Compose  A:lf/-- NeoMutt: Compose  a:lf/' "$muttrc"
-	attach_commands="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/lf-attach.muttrc"
-	attach_macro="macro compose a \"<shell-escape>neomutt-lf-attach pick<enter><enter-command>source $attach_commands<enter><shell-escape>neomutt-lf-attach clean<enter>\" \"Attach files with lf\""
-	if ! grep -Fqx "$attach_macro" "$muttrc"; then
-		printf '%s\n' "$attach_macro" >>"$muttrc"
-	fi
-	if ! grep -Fqx 'bind compose \ea attach-file' "$muttrc"; then
-		printf '%s\n' 'bind compose \ea attach-file' >>"$muttrc"
-	fi
-	if ! grep -Fqx 'set compose_format = "-- NeoMutt: Compose  a:Attach  Esc-a:Attachment menu  y:Send  |  [Approx. msg size: %l   Atts: %a]%>-"' "$muttrc"; then
-		sed -i '/^set compose_format = /d' "$muttrc"
-		printf '%s\n' 'set compose_format = "-- NeoMutt: Compose  a:Attach  Esc-a:Attachment menu  y:Send  |  [Approx. msg size: %l   Atts: %a]%>-"' >>"$muttrc"
-	fi
 }
 
 printf 'Email address: '
@@ -263,17 +118,11 @@ EOF
 		mkdir -p "$mail_root/$folder/cur" "$mail_root/$folder/new" "$mail_root/$folder/tmp"
 	done
 	fi
-	configure_background_sync_keys "$account_config"
 	configure_pull_only
-	configure_reply_compose_keys
-	configure_translation_key
-	configure_copy_keys
-	configure_thread_navigation_key
-	configure_startup_sync
-	configure_editor
-	configure_address_query
-	configure_lf_attach_key
+	configure_copy_keys "$account_config"
+	configure_background_sync_keys "$account_config"
 	configure_sendmail_contact_capture "$account_config"
+	"$HOME/.local/bin/sync-neomutt-config"
 	command -v mail-address-index >/dev/null 2>&1 && mail-address-index --background || true
 	exit 0
 fi
@@ -281,14 +130,9 @@ fi
 mw -a "$email"
 configure_msmtp_password_store
 configure_pull_only
-configure_reply_compose_keys
-configure_translation_key
-configure_copy_keys
-configure_thread_navigation_key
-configure_startup_sync
-configure_editor
-configure_address_query
-configure_lf_attach_key
-configure_background_sync_keys "${XDG_CONFIG_HOME:-$HOME/.config}/mutt/accounts/$email.muttrc"
-configure_sendmail_contact_capture "${XDG_CONFIG_HOME:-$HOME/.config}/mutt/accounts/$email.muttrc"
+account_config="${XDG_CONFIG_HOME:-$HOME/.config}/mutt/accounts/$email.muttrc"
+configure_copy_keys "$account_config"
+configure_background_sync_keys "$account_config"
+configure_sendmail_contact_capture "$account_config"
+"$HOME/.local/bin/sync-neomutt-config"
 command -v mail-address-index >/dev/null 2>&1 && mail-address-index --background || true

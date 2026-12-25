@@ -1,0 +1,40 @@
+# Shared NeoMutt behavior maintained by linux-dotfiles.
+# Account credentials and account-specific paths stay in Mutt Wizard files.
+
+source ~/.config/mutt/gruvbox.muttrc
+
+bind index,pager r reply
+bind index,pager R group-reply
+bind index,pager m mail
+bind compose y send-message
+
+macro index,pager <F9> "<pipe-message>neomutt-translate<enter>" "translate message to English"
+set pipe_decode = no
+macro index,pager <F6> "<pipe-message>neomutt-copy-content<enter>" "copy current email content"
+
+macro compose a "<shell-escape>neomutt-lf-attach pick<enter><enter-command>source ~/.config/mutt/lf-attach.muttrc<enter><shell-escape>neomutt-lf-attach clean<enter>" "Attach files with lf"
+bind compose \\ea attach-file
+set compose_format = "-- NeoMutt: Compose  a:Attach  Esc-a:Attachment menu  y:Send  |  [Approx. msg size: %l   Atts: %a]%>-"
+
+set mail_check = 10
+set timeout = 10
+startup-hook 'echo `mail-sync --startup >/dev/null 2>&1`'
+
+set use_threads = threads
+set sort = reverse-last-date
+set sort_aux = reverse-last-date
+set collapse_all = no
+set pager_read_delay = 0
+set narrow_tree = yes
+set hide_thread_subject = no
+macro index <F7> "<enter-command>set pipe_split=yes<enter><shell-escape>neomutt-thread-view begin<enter><tag-prefix-cond><pipe-message>neomutt-thread-view before<enter><end-cond><untag-pattern>~T<enter><pipe-message>neomutt-thread-view anchor<enter><tag-thread><tag-prefix><pipe-message>neomutt-thread-view thread<enter><untag-pattern>~T<enter><enter-command>set pipe_split=no<enter><shell-escape>neomutt-thread-view restore-index<enter><enter-command>source ~/.cache/neomutt-thread-restore.rc<enter>" "browse current thread"
+macro index <enter> "<enter-command>set pipe_split=yes<enter><shell-escape>neomutt-thread-view begin<enter><tag-prefix-cond><pipe-message>neomutt-thread-view before<enter><end-cond><untag-pattern>~T<enter><pipe-message>neomutt-thread-view anchor<enter><tag-thread><tag-prefix><pipe-message>neomutt-thread-view thread<enter><untag-pattern>~T<enter><enter-command>set pipe_split=no<enter><shell-escape>neomutt-thread-view restore-index<enter><enter-command>source ~/.cache/neomutt-thread-restore.rc<enter>" "open latest message in conversation"
+bind index <F4> display-message
+macro pager <F7> "<exit><enter-command>set pipe_split=yes<enter><shell-escape>neomutt-thread-view begin<enter><tag-prefix-cond><pipe-message>neomutt-thread-view before<enter><end-cond><untag-pattern>~T<enter><pipe-message>neomutt-thread-view anchor<enter><tag-thread><tag-prefix><pipe-message>neomutt-thread-view thread<enter><untag-pattern>~T<enter><enter-command>set pipe_split=no<enter><shell-escape>neomutt-thread-view restore-pager<enter><enter-command>source ~/.cache/neomutt-thread-restore.rc<enter>" "browse current thread"
+
+set query_command = "neomutt-address-query %s"
+set editor = "neomutt-editor"
+set alias_sort = unsorted
+set edit_headers = no
+set auto_edit = no
+source "~/.config/mutt/contacts.muttrc"

@@ -90,6 +90,10 @@ yay -S --needed \
 	abook anydesk-bin gotop-bin htop-vim mutt-wizard pinentry-dmenu simple-mtpfs wlctl-bin \
 	zsh-fast-syntax-highlighting-git
 
+# Link the repository-managed NeoMutt settings into an existing Mutt Wizard
+# account. Fresh installs add this source after setup-mutt-wizard creates it.
+"$HOME/.local/bin/sync-neomutt-config"
+
 # Use masked dmenu-style prompts for GPG without changing the regular terminal sudo prompt.
 install -Dm600 "$HOME/.config/gnupg/gpg-agent.conf" "$HOME/.gnupg/gpg-agent.conf"
 install -Dm600 "$HOME/.config/gnupg/pinentry-dmenu.conf" "$HOME/.gnupg/pinentry-dmenu.conf"
@@ -134,9 +138,6 @@ fi
 "$HOME/.config/larbs/prepare-ly-console-animation"
 "$HOME/.config/larbs/build-ly-upstream"
 sudo "$HOME/.config/larbs/install-ly-upstream"
-
-# Build the pinned NeoMutt release with the native live recipient popup.
-"$HOME/.config/larbs/install-neomutt-live"
 
 # Install the pinned Docxy binary used by LF's DOCX previewer.
 "$HOME/.config/larbs/install-docxy"
@@ -222,7 +223,7 @@ shortcut_file="${XDG_DATA_HOME:-$HOME/.local/share}/larbs/shortcuts"
 install -Dm644 "$HOME/.config/larbs/dwm-shortcuts" "$shortcut_file"
 
 for helper in \
-	anydesk-start anydesk-stop arch-update compiler markdown-mermaid neomutt-address-query mail-address-index neomutt-sendmail neomutt-editor dmenu_run dmenusnippet stop-ai-agents bluetooth-autoconnect btmenu btstatus brightness-step mpd-start mpd-stop reboot poweroff suspend \
+	anydesk-start anydesk-stop arch-update compiler markdown-mermaid neomutt-address-query mail-address-index neomutt-sendmail neomutt-editor sync-neomutt-config setup-mutt-wizard mail-sync neomutt-copy-content dmenu_run dmenusnippet stop-ai-agents bluetooth-autoconnect btmenu btstatus brightness-step mpd-start mpd-stop reboot poweroff suspend \
 	larbs-service \
 	camview camview-box clipboard-copy clipboard-images \
 	displayselect dmenurecord dmenuunicode lfub mounter nightlight \

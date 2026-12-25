@@ -119,7 +119,9 @@
 }
 
 /* Keep Firefox's native Downloads control and position. */
-#downloads-button {
+#downloads-button,
+#downloads-button[hidden],
+#downloads-button[collapsed="true"] {
   display: -moz-box !important;
   visibility: visible !important;
   opacity: 1 !important;
@@ -225,9 +227,19 @@
 }
 
 #downloads-button .toolbarbutton-icon {
+  display: -moz-box !important;
+  visibility: visible !important;
+  opacity: 1 !important;
   width: 18px !important;
   height: 18px !important;
   margin: 0 auto !important;
+}
+
+#downloads-button .toolbarbutton-badge-stack,
+#downloads-button #downloads-indicator-anchor {
+  display: -moz-box !important;
+  visibility: visible !important;
+  opacity: 1 !important;
 }
 
 /* Match the Add-ons Manager tab icon to the unified Extensions toolbar icon. */
@@ -282,6 +294,59 @@
   #navigator-toolbox .urlbar-icon {
     filter: brightness(1.28) !important;
   }
+}
+
+/* Keep screen-sharing source names and icons aligned in the permission picker. */
+#webRTC-selectWindow-menulist {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+#webRTC-selectWindow-menupopup > menuitem[data-glide-share-source] {
+  box-sizing: border-box !important;
+  align-items: center !important;
+  min-width: 0 !important;
+  max-width: min(42em, calc(100vw - 2 * var(--space-large))) !important;
+  min-height: 30px !important;
+  padding-block: 5px !important;
+}
+
+#webRTC-selectWindow-menupopup > menuitem[data-glide-share-source="screen"] {
+  --menuitem-icon: url("chrome://browser/skin/notification-icons/screen.svg") !important;
+}
+
+#webRTC-selectWindow-menupopup > menuitem[data-glide-share-source="window"],
+#webRTC-selectWindow-menupopup > menuitem[data-glide-share-source="application"] {
+  --menuitem-icon: url("chrome://browser/skin/window.svg") !important;
+}
+
+#webRTC-selectWindow-menupopup > menuitem[data-glide-share-source="browser"] {
+  --menuitem-icon: url("chrome://browser/skin/window-firefox.svg") !important;
+}
+
+#webRTC-selectWindow-menupopup > menuitem[data-glide-share-source] > .menu-icon {
+  display: block !important;
+  visibility: visible !important;
+  box-sizing: border-box !important;
+  width: 16px !important;
+  height: 16px !important;
+  flex: none !important;
+  margin-inline-end: 8px !important;
+  object-fit: contain !important;
+  -moz-context-properties: fill !important;
+  fill: currentColor !important;
+}
+
+#webRTC-selectWindow-menupopup > menuitem[data-glide-share-source] > .menu-text {
+  box-sizing: border-box !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
 }
 
 #tabbrowser-tabs {

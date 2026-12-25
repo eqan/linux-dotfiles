@@ -20,6 +20,17 @@ case "$mode" in
 		;;
 esac
 
+neomutt_is_running() {
+	pgrep -x neomutt >/dev/null 2>&1
+}
+
+# Don't let mbsync rewrite the Maildir while NeoMutt is reading or piping a
+# message. Requests made during an open session are deferred until it exits.
+if [ "$mode" = manual ] && neomutt_is_running; then
+	echo 'NeoMutt is open; mail sync will wait until it closes.'
+	mode=--startup
+fi
+
 [ -r "$config" ] || {
 	echo "mbsync config not found: $config" >&2
 	exit 1
@@ -52,12 +63,23 @@ fi
 
 if [ "$mode" = --startup ]; then
 	# Keep the lock open in the child so duplicate startup hooks cannot launch
-	# competing syncs. NeoMutt can open its local mailbox immediately.
+	# competing syncs. The background child waits for NeoMutt to close before
+	# mbsync can change any message files.
 	script_path=$(command -v "${0##*/}" || true)
 	[ -n "$script_path" ] || script_path=$0
 	MAIL_SYNC_LOCK_HELD=1 nohup "$script_path" --background >>"$sync_log" 2>&1 </dev/null &
-	echo 'Opening local mail; the priority Inbox sync is running in the background.'
+	if neomutt_is_running; then
+		echo 'Mail sync queued until NeoMutt closes.'
+	else
+		echo 'Mail sync started in the background.'
+	fi
 	exit 0
+fi
+
+if [ "$mode" = --background ]; then
+	while neomutt_is_running; do
+		sleep 2
+	done
 fi
 
 # Clear only stale isync locks, after confirming there is no active mbsync.

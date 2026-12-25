@@ -859,10 +859,13 @@ const translateCurrentPage = async () => {
 const downloadsButton = document.getElementById("downloads-button");
 const oldDownloadState = glide.g as typeof glide.g & {
   larbsDownloadFailure?: { detachListeners?: () => void };
+  glideDownloadsVisibilityObserver?: MutationObserver;
 };
 oldDownloadState.larbsDownloadFailure?.detachListeners?.();
 delete oldDownloadState.larbsDownloadFailure;
+oldDownloadState.glideDownloadsVisibilityObserver?.disconnect();
 downloadsButton?.removeAttribute("hidden");
+downloadsButton?.removeAttribute("collapsed");
 downloadsButton?.setAttribute("tooltiptext", "Downloads");
 downloadsButton?.removeAttribute("data-glide-download-failed");
 downloadsButton?.removeAttribute("data-glide-download-result");
@@ -874,6 +877,123 @@ downloadsButton?.removeAttribute("data-glide-download-paused");
 downloadsButton?.style.removeProperty("--glide-download-progress");
 downloadsButton?.querySelectorAll(".glide-download-indicator-label, .glide-download-error-badge")
   .forEach((indicator) => indicator.remove());
+if (downloadsButton) {
+  const keepDownloadsVisible = () => {
+    downloadsButton.removeAttribute("hidden");
+    downloadsButton.removeAttribute("collapsed");
+  };
+  const downloadsVisibilityObserver = new MutationObserver(keepDownloadsVisible);
+  oldDownloadState.glideDownloadsVisibilityObserver = downloadsVisibilityObserver;
+  downloadsVisibilityObserver.observe(downloadsButton, {
+    attributes: true,
+    attributeFilter: ["hidden", "collapsed"],
+  });
+}
+
+// Label and distinguish screen-sharing sources; Firefox builds these options
+// lazily, and type glyphs remain visible even when a platform icon fails.
+const screenShareSourcePopup = document.getElementById("webRTC-selectWindow-menupopup");
+if (screenShareSourcePopup) {
+  const sourceIcons: Record<string, string> = {
+    screen: "chrome://browser/skin/notification-icons/screen.svg",
+    window: "chrome://browser/skin/window.svg",
+    application: "chrome://browser/skin/window.svg",
+    browser: "chrome://browser/skin/window-firefox.svg",
+  };
+  const sourceGlyphs: Record<string, string> = {
+    screen: "▣",
+    window: "▱",
+    application: "▦",
+    browser: "◉",
+  };
+  const sourceOrder: Record<string, number> = {
+    screen: 0,
+    window: 1,
+    application: 2,
+    browser: 3,
+  };
+  const popupWithObserver = screenShareSourcePopup as Element & {
+    __glideScreenShareSourceObserver?: MutationObserver;
+    __glideScreenShareSourceHandler?: EventListener;
+  };
+  popupWithObserver.__glideScreenShareSourceObserver?.disconnect();
+  if (popupWithObserver.__glideScreenShareSourceHandler) {
+    screenShareSourcePopup.removeEventListener(
+      "popupshowing",
+      popupWithObserver.__glideScreenShareSourceHandler,
+    );
+  }
+
+  const decorateScreenShareSources = () => {
+    const menuItems = Array.from(screenShareSourcePopup.querySelectorAll("menuitem"));
+    const sourceItems: Element[] = [];
+
+    for (const item of menuItems) {
+      const type = item.getAttribute("devicetype");
+      if (!type) {
+        if (!(item.getAttribute("label") ?? "").trim()) item.setAttribute("hidden", "true");
+        continue;
+      }
+
+      sourceItems.push(item);
+      let originalLabel = item.getAttribute("data-glide-original-label");
+      if (originalLabel === null) {
+        originalLabel = (item.getAttribute("label") ?? "").trim();
+        item.setAttribute("data-glide-original-label", originalLabel);
+      }
+      if (!originalLabel || /^(?:untitled|unnamed)\b/i.test(originalLabel)) {
+        item.setAttribute("hidden", "true");
+        continue;
+      }
+      item.removeAttribute("hidden");
+
+      let label = originalLabel;
+      if (type === "screen") {
+        label = `${sourceGlyphs.screen} Screen · ${label}`;
+      } else if (type === "window") {
+        label = `${sourceGlyphs.window} Window · ${label}`;
+      } else if (type === "application") {
+        label = `${sourceGlyphs.application} App · ${label}`;
+      } else if (type === "browser") {
+        label = `${sourceGlyphs.browser} Glide tab · ${label}`;
+      }
+
+      item.setAttribute("label", label);
+      item.setAttribute("tooltiptext", originalLabel || label);
+      item.setAttribute("aria-label", `${type}: ${label}`);
+      item.setAttribute("crop", "end");
+      item.setAttribute("data-glide-share-source", type);
+
+      const icon = sourceIcons[type] ?? sourceIcons.window;
+      item.setAttribute("image", icon);
+      item.classList.add("menuitem-iconic");
+      (item as HTMLElement).style.setProperty(
+        "--menuitem-icon",
+        `url(\"${icon}\")`,
+        "important",
+      );
+    }
+
+    const orderedItems = [...sourceItems].sort((a, b) =>
+      (sourceOrder[a.getAttribute("devicetype") ?? ""] ?? 4)
+      - (sourceOrder[b.getAttribute("devicetype") ?? ""] ?? 4),
+    );
+    if (orderedItems.some((item, index) => item !== sourceItems[index])) {
+      for (const item of orderedItems) screenShareSourcePopup.appendChild(item);
+    }
+  };
+
+  const screenShareSourceObserver = new MutationObserver(decorateScreenShareSources);
+  popupWithObserver.__glideScreenShareSourceObserver = screenShareSourceObserver;
+  popupWithObserver.__glideScreenShareSourceHandler =
+    decorateScreenShareSources as EventListener;
+  screenShareSourceObserver.observe(screenShareSourcePopup, { childList: true });
+  screenShareSourcePopup.addEventListener(
+    "popupshowing",
+    popupWithObserver.__glideScreenShareSourceHandler,
+  );
+  decorateScreenShareSources();
+}
 
 const toggleExtensionPicker = async () => {
   if (glide.commandline.is_active()) {

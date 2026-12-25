@@ -19,3 +19,13 @@ __pycache__/
 /.local/src/clipboardd/clipboard-show
 /.local/src/clipboardd/clipboard-menu
 /.local/src/clipboardd/clipboard-restore
+
+# NeoMutt and isync generate per-account paths and contact data locally.
+/.config/mutt/muttrc
+/.config/mutt/muttrc.x210ai-backup
+/.config/mutt/accounts/
+/.config/mutt/contacts.muttrc
+/.config/mutt/lf-attach.muttrc
+/.config/mbsync/config
+/.config/isyncrc
+/.config/msmtp/config
