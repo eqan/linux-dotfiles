@@ -78,6 +78,25 @@ rsync -a --exclude='__pycache__/' "$repo_dir/.config/" "$home_dir/.config/"
 rsync -a --exclude='__pycache__/' "$repo_dir/.local/" "$home_dir/.local/"
 cp -a "$repo_dir/.xprofile" "$repo_dir/.zprofile" "$repo_dir/.zshenv" "$home_dir/"
 
+# Record this clone's GitHub slug so Torlink can fetch the package built by CI.
+origin_url=$(git -C "$repo_dir" remote get-url origin 2>/dev/null || true)
+release_repo=
+case "$origin_url" in
+	https://github.com/*|http://github.com/*)
+		release_repo=${origin_url#*github.com/}
+		;;
+	git@github.com:*)
+		release_repo=${origin_url#git@github.com:}
+		;;
+	ssh://git@github.com/*)
+		release_repo=${origin_url#ssh://git@github.com/}
+		;;
+esac
+release_repo=${release_repo%.git}
+case "$release_repo" in
+	*/*) printf '%s\n' "$release_repo" > "$home_dir/.config/larbs/torlink/release-repo" ;;
+esac
+
 # Keep executable helpers runnable after a fresh clone, even if archive tools
 # discarded executable bits.
 find "$home_dir/.config/larbs" "$home_dir/.local/bin" -type f ! -path '*/__pycache__/*' -exec chmod 755 {} +
