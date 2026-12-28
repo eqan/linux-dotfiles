@@ -175,9 +175,10 @@ cp "$recipe_dir/PKGBUILD" "$recipe_dir/no-auto-seed.patch" \
 		makepkg --nodeps --cleanbuild --noconfirm
 )
 
-package_file="$build_dir/torlink-$version-$(uname -m).pkg.tar.zst"
-[ -f "$package_file" ] || {
-	echo "Expected package artifact not found: $package_file" >&2
+package_file=$(find "$build_dir" -maxdepth 1 -type f \
+	-name 'torlink-*.pkg.tar.zst' -print -quit)
+[ -n "$package_file" ] && [ -f "$package_file" ] || {
+	echo "Built Torlink package not found in $build_dir" >&2
 	exit 1
 }
 sudo $askpass pacman -U --noconfirm "$package_file"

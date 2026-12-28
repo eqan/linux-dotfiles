@@ -52,9 +52,16 @@ jobs:
                 cd /tmp/torlink-recipe
                 makepkg --nodeps --cleanbuild --noconfirm
               "
-              cp /tmp/torlink-recipe/*.pkg.tar.zst /artifacts/
+              package_path=$(find /tmp/torlink-recipe -maxdepth 1 -type f \
+                -name '*.pkg.tar.zst' -print -quit)
+              [ -n "$package_path" ]
+              package_name=${package_path##*/}
+              # Pacman permits an epoch separator in package filenames, but
+              # upload-artifact rejects colons for cross-platform archives.
+              artifact_name=${package_name//:/-}
+              cp "$package_path" "/artifacts/$artifact_name"
               cd /artifacts
-              sha256sum ./*.pkg.tar.zst > SHA256SUMS
+              sha256sum "$artifact_name" > SHA256SUMS
             '
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
