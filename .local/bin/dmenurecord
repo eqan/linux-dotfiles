@@ -3,10 +3,12 @@
 # Usage:
 #   dmenurecord       Choose a recording type, or offer to stop the active one
 #   dmenurecord video Record the whole screen
-#   dmenurecord audio Record system audio
+#   dmenurecord audio Record the default microphone
 #   dmenurecord kill  Stop the active recording
 
 umask 077
+RECORDINGS_DIR=$HOME/recordings
+mkdir -p "$RECORDINGS_DIR"
 if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ -w "$XDG_RUNTIME_DIR" ]; then
 	REC_DIR=$XDG_RUNTIME_DIR
 else
@@ -83,6 +85,7 @@ progress_has_started() {
 monitor_recording() {
 	WATCH_PID=$1
 	WATCH_LABEL=$2
+	WATCH_OUTPUT=$3
 	while recording_process_alive "$WATCH_PID"; do
 		read_state || return
 		[ "$REC_STATE_PID" = "$WATCH_PID" ] || return
@@ -95,6 +98,17 @@ monitor_recording() {
 	read_state || return
 	[ "$REC_STATE_PID" = "$WATCH_PID" ] || return
 	if [ "$REC_PHASE" = stopping ]; then
+		case "$REC_LABEL" in
+			'Screen + mic'|'Microphone audio')
+				if [ -x "$HOME/.local/bin/audio-postprocess" ] && [ -f "$WATCH_OUTPUT" ]; then
+					if ! "$HOME/.local/bin/audio-postprocess" "$WATCH_OUTPUT" >>"$REC_LOG" 2>&1; then
+						notify-send 'Recording saved' \
+							"Raw audio is safe; processed copy failed for $(basename "$WATCH_OUTPUT")." \
+							2>/dev/null || true
+					fi
+				fi
+				;;
+		esac
 		write_state stopped "$(date +%s)" "$WATCH_LABEL" "$WATCH_PID"
 		sleep 2
 	else
@@ -122,7 +136,7 @@ start_recording() {
 	START_PID=$!
 	printf '%s\n' "$START_PID" > "$REC_PID_FILE"
 	write_state starting "$START_TIME" "$START_LABEL" "$START_PID"
-	(monitor_recording "$START_PID" "$START_LABEL") </dev/null >/dev/null 2>&1 &
+	(monitor_recording "$START_PID" "$START_LABEL" "$START_OUTPUT") </dev/null >/dev/null 2>&1 &
 }
 
 stop_recording() {
@@ -141,7 +155,7 @@ getdim() {
 }
 
 screencast() {
-	start_recording "Screen + audio" "$HOME/screencast-$(date '+%y%m%d-%H%M-%S').mp4" \
+	start_recording "Screen + mic" "$RECORDINGS_DIR/screencast-$(date '+%y%m%d-%H%M-%S').mp4" \
 		-f x11grab -framerate 30 -video_size "$(getdim)" -i "$DISPLAY" \
 		-r 24 -use_wallclock_as_timestamps 1 \
 		-f alsa -thread_queue_size 1024 -i default \
@@ -149,23 +163,23 @@ screencast() {
 }
 
 video() {
-	start_recording "Screen" "$HOME/video-$(date '+%y%m%d-%H%M-%S').mkv" \
+	start_recording "Screen" "$RECORDINGS_DIR/video-$(date '+%y%m%d-%H%M-%S').mkv" \
 		-f x11grab -framerate 30 -video_size "$(getdim)" -i "$DISPLAY" \
 		-c:v libx264 -qp 0 -r 30
 }
 
 audio() {
-	start_recording "Audio" "$HOME/audio-$(date '+%y%m%d-%H%M-%S').flac" \
+	start_recording "Microphone audio" "$RECORDINGS_DIR/audio-$(date '+%y%m%d-%H%M-%S').flac" \
 		-f alsa -i default -c:a flac
 }
 
 webcam() {
-	start_recording "Webcam" "$HOME/webcam-$(date '+%y%m%d-%H%M-%S').mkv" \
+	start_recording "Webcam" "$RECORDINGS_DIR/webcam-$(date '+%y%m%d-%H%M-%S').mkv" \
 		-f v4l2 -video_size 640x480 -i /dev/video0
 }
 
 webcamhidef() {
-	start_recording "Webcam 1080p" "$HOME/webcam-$(date '+%y%m%d-%H%M-%S').mkv" \
+	start_recording "Webcam 1080p" "$RECORDINGS_DIR/webcam-$(date '+%y%m%d-%H%M-%S').mkv" \
 		-f v4l2 -video_size 1920x1080 -i /dev/video0
 }
 
@@ -178,19 +192,19 @@ EOF
 		*[!0-9-]*|'') return ;;
 	esac
 	[ "$SELECT_W" -gt 0 ] && [ "$SELECT_H" -gt 0 ] || return
-	start_recording "Selected area" "$HOME/box-$(date '+%y%m%d-%H%M-%S').mkv" \
+	start_recording "Selected area" "$RECORDINGS_DIR/box-$(date '+%y%m%d-%H%M-%S').mkv" \
 		-f x11grab -framerate 30 -video_size "${SELECT_W}x${SELECT_H}" \
 		-i ":0.0+${SELECT_X},${SELECT_Y}" -c:v libx264 -qp 0 -r 30
 }
 
 askrecording() {
-	CHOICE=$(printf 'screencast\nvideo\nvideo selected\naudio\nwebcam\nwebcam (hi-def)' |
+	CHOICE=$(printf 'screencast\nvideo\nvideo selected\nmicrophone audio\nwebcam\nwebcam (hi-def)' |
 		dmenu -i -p 'Select recording style:') || return
 	case "$CHOICE" in
 		screencast) screencast ;;
 		video) video ;;
 		'video selected') videoselected ;;
-		audio) audio ;;
+		'microphone audio') audio ;;
 		webcam) webcam ;;
 		'webcam (hi-def)') webcamhidef ;;
 	esac
@@ -205,6 +219,7 @@ case "${1:-}" in
 	screencast) screencast ;;
 	audio) audio ;;
 	video) video ;;
+	microphone|microphone-audio) audio ;;
 	*selected) videoselected ;;
 	kill) stop_recording ;;
 	*)

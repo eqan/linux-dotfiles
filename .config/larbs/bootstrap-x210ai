@@ -8,6 +8,8 @@ set -eu
 	echo 'Run this script as the desktop user, not as root.' >&2
 	exit 1
 }
+mkdir -p "$HOME/screenshot"
+install -d -m 700 "$HOME/recordings"
 command -v yay >/dev/null 2>&1 || {
 	echo 'yay is required; run the repository bootstrap.sh first.' >&2
 	exit 1
@@ -62,7 +64,7 @@ sudo pacman -Syu --needed --noconfirm \
 	zsh zsh-autosuggestions zsh-completions \
 	rust-analyzer clang typescript-language-server python-lsp-server python-pyflakes python-pycodestyle \
 	tectonic groff lowdown chromium nodejs npm zathura zathura-pdf-mupdf \
-	gnupg isync lynx msmtp neomutt pass urlview translate-shell ghostscript \
+	clamav gnupg isync lynx msmtp neomutt pass urlview translate-shell ghostscript \
 	oxipng pngquant jpegoptim qpdf \
 	mpd mpc ncmpcpp newsboat socat transmission-cli \
 	ntfs-3g udisks2 cryptsetup podman distrobox
@@ -89,6 +91,7 @@ fi
 yay -S --needed \
 	abook anydesk-bin gotop-bin htop-vim mutt-wizard pinentry-dmenu simple-mtpfs wlctl-bin \
 	zsh-fast-syntax-highlighting-git
+"$HOME/.config/larbs/install-torlink"
 
 # Link the repository-managed NeoMutt settings into an existing Mutt Wizard
 # account. Fresh installs add this source after setup-mutt-wizard creates it.
@@ -144,6 +147,7 @@ sudo "$HOME/.config/larbs/install-ly-upstream"
 nvim --headless '+PlugInstall --sync' +qa
 "$HOME/.config/larbs/install-glues-minimal"
 "$HOME/.config/larbs/install-glide"
+"$HOME/.config/larbs/install-asak"
 if pacman -Qq zen-browser-bin >/dev/null 2>&1; then
 	sudo pacman -R --noconfirm zen-browser-bin
 fi
@@ -228,7 +232,7 @@ for helper in \
 	camview camview-box clipboard-copy clipboard-images \
 	displayselect dmenurecord dmenuunicode lfub mounter nightlight \
 	pauseallmpv remaps ros2box setbg shortcuts-edit shortcuts-menu \
-	shutdown sysact td-toggle topdf torwrap unmounter power-mode glide glide-browser-optimized \
+	shutdown sysact td-toggle topdf torwrap unmounter power-mode glide glide-browser-optimized audiorec audio-postprocess \
 	statusbar/sb-battery statusbar/sb-bluetooth statusbar/sb-brightness \
 	statusbar/sb-camera statusbar/sb-clipboard statusbar/sb-clock \
 	statusbar/sb-cpu statusbar/sb-internet statusbar/sb-kbselect statusbar/sb-memory statusbar/sb-recording statusbar/sb-weather \

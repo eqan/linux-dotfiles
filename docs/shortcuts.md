@@ -58,7 +58,7 @@ focused window.
 | --- | --- |
 | `Print` | Save a full-screen screenshot in `~/screenshot` |
 | `Shift+Print` | Choose screenshot actions; saved images go in `~/screenshot` |
-| `Super+Print` | Open screen, audio, and webcam recording options |
+| `Super+Print` | Open recording options; files go in `~/recordings` |
 | `Super+Shift+Print` / `Super+Delete` | Stop and finalize the active recording |
 | `Super+F11` | Open the external 4K camera view |
 | `Super+Shift+c` | Toggle the floating camera preview |

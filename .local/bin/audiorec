@@ -1,0 +1,34 @@
+#!/bin/sh
+# Run Asak with raw PipeWire capture, then create separate processed copies.
+
+set -u
+umask 077
+
+asak="$HOME/.local/bin/asak"
+postprocess="$HOME/.local/bin/audio-postprocess"
+recordings="$HOME/recordings"
+mkdir -p "$recordings"
+
+# Preserve the caller's meaning for an existing relative playback-file path
+# before changing directory so new recordings land in ~/recordings.
+if [ "$#" -gt 0 ] && [ -f "$1" ] && [ "${1#/}" = "$1" ]; then
+	input=$(realpath -- "$1") || exit 1
+	shift
+	set -- "$input" "$@"
+fi
+
+marker=$(mktemp "${TMPDIR:-/tmp}/audiorec.XXXXXX") || exit 1
+trap 'rm -f -- "$marker"' EXIT
+touch "$marker"
+
+cd "$recordings" || exit 1
+asak_status=0
+"$asak" "$@" || asak_status=$?
+
+# Asak writes takes to its working directory. Only process WAV files created
+# or changed during this Asak session; playback-only sessions do nothing.
+find "$recordings" -maxdepth 1 -type f -name '*.wav' \
+	! -name '*-processed.wav' -newer "$marker" \
+	-exec "$postprocess" {} \; || true
+
+exit "$asak_status"

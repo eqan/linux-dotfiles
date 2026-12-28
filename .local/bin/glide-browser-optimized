@@ -6,5 +6,7 @@ fi
 export GTK_USE_PORTAL=1
 unset LIBGL_ALWAYS_SOFTWARE MOZ_X11_EGL
 export MOZ_ENABLE_WAYLAND=0
+# Linux needs this opt-in for WebRender to use accelerated compositing.
+export MOZ_ACCELERATED=1
 export LIBVA_DRIVER_NAME=iHD
 exec "$HOME/.local/opt/glide-browser/0.1.67a/glide" "$@"

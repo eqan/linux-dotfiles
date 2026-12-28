@@ -8,8 +8,9 @@ HTML files.
 
 The configuration carries over the curated Zen fonts, XDG file picker,
 hardware rendering, Firefox process settings, privacy preferences, and
-disabled telemetry and recommendations. Glide keeps its system-aware browser
-theme.
+disabled telemetry and recommendations. On Linux, the launcher enables
+accelerated WebRender (`MOZ_ACCELERATED=1`) and uses the Intel `iHD` VA-API
+driver. Glide keeps its system-aware browser theme.
 
 The stylesheet ports Zen's compact tab numbers and dimmed unloaded tabs. It
 also shows the active Vim mode beside the menu button, keeps the native
@@ -32,10 +33,18 @@ startup until selected.
 | `Alt+p` | Pin or unpin the current tab |
 | `x` or `Ctrl+w` | Close an unpinned tab or unload a pinned tab |
 | `X` | Reopen the last closed tab |
+| `Space`, then `v` | Duplicate the current page and show both copies side by side |
+| `Space`, then `Shift+v` | Choose another open tab to show beside the current page |
+| `Space`, then `u` | Unsplit the active page, leaving both tabs available |
 
 `Ctrl+w` also works in Insert and Visual modes. Closing the last regular tab
 switches to another unpinned tab if available, or to Glide's new-tab page.
 Unloading a pinned tab dims it in the tab strip.
+
+Split views use Firefox's experimental feature. Pinned tabs must be unpinned
+before splitting. `Space` then `Shift+v` joins the active tab to another
+unpinned, unsplit tab; `Space` then `v` duplicates the active page. Unsplit
+leaves both tabs open.
 
 Timed unloading uses the remembered `Balanced` preset by default. Press
 `Alt+Shift+m` to choose a preset:
@@ -68,12 +77,19 @@ loaded.
 | `H` / `L` | Navigate back / forward |
 | `r` / `R` | Reload the page |
 
-Scrolling works in pages and active dialogs. Holding `j` / `k` increases
-scroll speed. If a site's active scroll area already enables native smooth
-scrolling, Glide leaves it alone.
+Scrolling works in pages and active dialogs. Repeating `j` / `k` quickly
+increases the step size while preserving the page's native smooth-scroll
+setting. Pages without native smooth scrolling use Glide's smooth movement;
+reduced-motion preferences use immediate scrolling.
 
-When the address-bar suggestions are open, `Ctrl+j` / `Ctrl+k` move down and
-up through them. The command panel uses the same keys to select suggestions.
+Glide's hint resolver is locally patched to traverse only the focused visible
+dialog when one is open. This keeps `f` and the download hints from walking the
+large page behind a compose or application dialog. The installer reapplies the
+patch to the checksum-verified Glide release and keeps the original archive.
+
+In a split view, `Ctrl+j` / `Ctrl+k` switches focus to the other pane. Outside
+split views, those keys keep their existing behavior: moving through address
+bar or command suggestions, or switching tabs, depending on focus.
 
 ## Link hints, downloads, and saved positions
 

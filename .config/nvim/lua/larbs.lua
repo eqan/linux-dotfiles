@@ -566,8 +566,24 @@ local function toggle_lf_sidebar()
 	vim.wo[lf_win].relativenumber = false
 	vim.wo[lf_win].signcolumn = "no"
 
-	local job = vim.fn.termopen({ "lf", "-command", "set preview false", "-selection-path", selection, root }, {
+	local open_in_nvim = [[cmd open-in-nvim ${{
+	if [ -d "$f" ]; then
+		lf -remote "send $id cd \"$f\""
+	else
+		printf '%s\n' "$f" > "$NVIM_LF_SELECTION"
+		lf -remote "send $id quit"
+	fi
+}}]]
+	local job = vim.fn.termopen({
+		"lf",
+		"-command", "set preview false",
+		"-command", open_in_nvim,
+		"-command", "map <enter> open-in-nvim",
+		"-selection-path", selection,
+		root,
+	}, {
 		cwd = root,
+		env = { NVIM_LF_SELECTION = selection },
 		on_exit = function()
 			vim.schedule(function()
 				if not lf_state or lf_state.selection ~= selection then

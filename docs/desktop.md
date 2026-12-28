@@ -161,12 +161,45 @@ codecs may need other support.
 
 ### Screen and audio recording
 
-`Super+Print` opens the recording menu. It offers full-screen video with
-audio, silent full-screen or selected-area video, audio-only recording, and
-webcam capture. A compact status-bar indicator shows startup, elapsed time,
-and file finalization. Press `Super+Shift+Print` or `Super+Delete` to stop and
-finalize a recording. There is no configured live-stream command;
-`Super+F11` is a local camera preview.
+`Super+Print` opens the recording menu. It offers full-screen video with the
+default microphone, silent full-screen or selected-area video, microphone-only
+audio, and webcam capture. Recordings go in `~/recordings`. A compact
+status-bar indicator shows startup, elapsed time, and finalization. Press
+`Super+Shift+Print` or `Super+Delete` to stop and finalize. There is no
+configured live-stream command; `Super+F11` is a local camera preview.
+
+Microphone capture stays raw while recording: PipeWire does not run a
+noise-suppression or automatic-gain filter by default. After Asak or a
+microphone `dmenurecord` capture finishes, `audio-postprocess` writes a
+separate `-processed` copy and leaves the raw take intact. It applies a
+75 Hz rumble cut, light adaptive denoising, a fixed 3 dB level lift, and a
+peak limiter. Silent video and webcam-only recordings are not audio-processed.
+For an existing audio or video file, run `audio-postprocess FILE` manually.
+
+For audio-only terminal recordings, run `audiorec` in a terminal. It opens
+Asak's recording interface, where you can choose the input device, sample
+rate, and bit depth before recording:
+
+```sh
+audiorec
+```
+
+The live input meter lets you check the selected microphone before recording.
+The five-second waveform and per-channel peak meter update during recording.
+Press `Space` to pause or resume, `Enter` to save, or `Esc` to discard. Asak
+saves a timestamped raw WAV in `~/recordings`; after Asak exits, its launcher
+creates a `-processed.wav` beside the raw take. The bootstrap installs the
+checksum-pinned x86_64 release binary in `~/.local/bin/asak`.
+
+The ALSA settings in `~/.config/alsa/asoundrc` hide the null device, route
+Asak through `PipeWire Sound Server`, and request 48 kHz for PipeWire streams.
+Asak's built-in 24-bit WAV setting remains the default. The `asak` and
+`audiorec` shell commands use the default PipeWire microphone directly; live
+noise suppression and automatic gain control stay off.
+With the Jabra connected, WirePlumber's saved HFP profile and PipeWire default
+routes send playback and microphone capture through the headset. Bluetooth
+HFP microphone bandwidth is lower than a wired or USB mic, so a 48 kHz WAV
+does not restore detail the headset's Bluetooth mic does not capture.
 
 ## Display, fonts, and login
 

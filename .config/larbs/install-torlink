@@ -1,0 +1,59 @@
+#!/bin/sh
+# Install the repository-patched Torlink package and its AUR runtime dependency.
+
+set -eu
+
+config_root=${XDG_CONFIG_HOME:-$HOME/.config}
+recipe_dir="$config_root/larbs/torlink"
+
+[ "$(id -u)" -ne 0 ] || {
+	echo 'Run this installer as the desktop user, not as root.' >&2
+	exit 1
+}
+command -v yay >/dev/null 2>&1 || {
+	echo 'yay is required to install webtorrent-cli.' >&2
+	exit 1
+}
+[ -f "$recipe_dir/PKGBUILD" ] && [ -f "$recipe_dir/no-auto-seed.patch" ] && \
+	[ -f "$recipe_dir/torrentgalaxy.patch" ] && [ -f "$recipe_dir/books.patch" ] || {
+	echo "Torlink package recipe not found in $recipe_dir" >&2
+	exit 1
+}
+
+# Prompt on the terminal when there is one: a fresh bootstrap runs from a TTY,
+# before dmenu is built. Without a terminal, use the masked dmenu prompt.
+if [ -t 0 ]; then
+	askpass=
+else
+	export SUDO_ASKPASS=${SUDO_ASKPASS:-$HOME/.local/bin/dmenupass}
+	askpass=-A
+fi
+
+yay ${askpass:+--sudoflags=$askpass} -S --needed --noconfirm webtorrent-cli
+
+epoch=$(sed -n 's/^epoch=//p' "$recipe_dir/PKGBUILD")
+pkgver=$(sed -n 's/^pkgver=//p' "$recipe_dir/PKGBUILD")
+pkgrel=$(sed -n 's/^pkgrel=//p' "$recipe_dir/PKGBUILD")
+installed=$(pacman -Q torlink 2>/dev/null | awk '{print $2}' || true)
+version=$epoch:$pkgver-$pkgrel
+if [ "$installed" = "$version" ]; then
+	echo "Torlink $installed with local patches is already installed."
+	exit 0
+fi
+
+build_dir=$(mktemp -d)
+trap 'rm -rf "$build_dir"' EXIT HUP INT TERM
+cp "$recipe_dir/PKGBUILD" "$recipe_dir/no-auto-seed.patch" \
+	"$recipe_dir/torrentgalaxy.patch" "$recipe_dir/books.patch" "$build_dir/"
+(
+	cd "$build_dir"
+	SRCDEST="${XDG_CACHE_HOME:-$HOME/.cache}/yay/torlink" \
+		makepkg --nodeps --cleanbuild --noconfirm
+)
+
+package_file="$build_dir/torlink-$version-$(uname -m).pkg.tar.zst"
+[ -f "$package_file" ] || {
+	echo "Expected package artifact not found: $package_file" >&2
+	exit 1
+}
+sudo $askpass pacman -U --noconfirm "$package_file"

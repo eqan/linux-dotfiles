@@ -55,6 +55,8 @@ PY
     chmod 644 "$marker"
 fi
 
+python3 "$HOME/.config/larbs/patch-glide-dialog-hints.py" "$target"
+
 for size in 16 32 48 64 128; do
 	install -Dm644 "$target/browser/chrome/icons/default/default${size}.png" \
 		"$HOME/.local/share/icons/hicolor/${size}x${size}/apps/glide-browser.png"

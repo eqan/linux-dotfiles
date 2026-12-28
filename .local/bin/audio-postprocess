@@ -1,0 +1,96 @@
+#!/bin/sh
+# Create a speech-cleaned, level-matched copy; never modify the original.
+
+set -eu
+
+if [ "$#" -ne 1 ]; then
+	printf 'Usage: audio-postprocess FILE\n' >&2
+	exit 2
+fi
+
+command -v ffmpeg >/dev/null 2>&1 || {
+	printf 'audio-postprocess: ffmpeg is not installed.\n' >&2
+	exit 1
+}
+command -v ffprobe >/dev/null 2>&1 || {
+	printf 'audio-postprocess: ffprobe is not installed.\n' >&2
+	exit 1
+}
+
+input=$(realpath -- "$1")
+[ -f "$input" ] || {
+	printf 'audio-postprocess: not a regular file: %s\n' "$input" >&2
+	exit 1
+}
+
+name=${input##*/}
+case "$name" in
+	*-processed.*)
+		printf 'audio-postprocess: refusing to process an already processed copy.\n' >&2
+		exit 2
+		;;
+esac
+
+audio_rate=$(ffprobe -v error -select_streams a:0 -show_entries stream=sample_rate \
+	-of default=noprint_wrappers=1:nokey=1 "$input" 2>/dev/null || true)
+audio_channels=$(ffprobe -v error -select_streams a:0 -show_entries stream=channels \
+	-of default=noprint_wrappers=1:nokey=1 "$input" 2>/dev/null || true)
+[ -n "$audio_rate" ] && [ -n "$audio_channels" ] || {
+	printf 'audio-postprocess: no readable audio stream in %s\n' "$input" >&2
+	exit 1
+}
+
+has_video=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_type \
+	-of default=noprint_wrappers=1:nokey=1 "$input" 2>/dev/null || true)
+directory=${input%/*}
+filename=${input##*/}
+stem=${filename%.*}
+if [ -n "$has_video" ]; then
+	extension=${filename##*.}
+	output="$directory/$stem-processed.$extension"
+else
+	output="$directory/$stem-processed.wav"
+fi
+
+if [ -e "$output" ]; then
+	printf 'audio-postprocess: keeping existing copy: %s\n' "$output" >&2
+	exit 0
+fi
+
+output_name=${output##*/}
+output_stem=${output_name%.*}
+output_extension=${output_name##*.}
+temporary="$directory/.$output_stem.tmp-$$.$output_extension"
+cleanup() {
+	if [ -n "$temporary" ] && [ -e "$temporary" ]; then
+		rm -f -- "$temporary"
+	fi
+}
+trap cleanup EXIT
+
+filter='highpass=f=75:poles=2,afftdn=nr=6:nf=-50:tn=1,volume=3dB,alimiter=limit=0.841:attack=5:release=80:level=false'
+if [ -n "$has_video" ]; then
+	case "$output_extension" in
+		mp4|m4v|mov) container_args='-movflags +faststart' ;;
+		*) container_args= ;;
+	esac
+	# Keep video bit-for-bit; process only the microphone audio stream.
+	# shellcheck disable=SC2086
+	ffmpeg -hide_banner -loglevel error -nostdin -n -i "$input" \
+		-map 0:v:0? -map 0:a:0 -map_metadata 0 -c:v copy -af "$filter" \
+		-c:a aac -b:a 192k $container_args "$temporary"
+else
+	ffmpeg -hide_banner -loglevel error -nostdin -n -i "$input" \
+		-map 0:a:0 -map_metadata 0 -af "$filter" -c:a pcm_s24le \
+		-ar "$audio_rate" -ac "$audio_channels" "$temporary"
+fi
+
+# A same-directory hard link publishes the finished copy without replacing an
+# existing file if two recording sessions finish at nearly the same time.
+if ! ln -- "$temporary" "$output" 2>/dev/null; then
+	printf 'audio-postprocess: output appeared while processing; leaving it untouched.\n' >&2
+	exit 1
+fi
+rm -f -- "$temporary"
+temporary=
+printf 'Processed copy: %s\n' "$output"

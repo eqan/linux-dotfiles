@@ -1,0 +1,1096 @@
+diff --git a/README.md b/README.md
+index 40ac786..5817dd6 100644
+--- a/README.md
++++ b/README.md
+@@ -48,6 +48,7 @@ A short, hand-picked list of trusted sources:
+ | Movies | YTS, The Pirate Bay, BitTorrented, TorrentGalaxy |
+ | TV | EZTV, The Pirate Bay, BitTorrented, TorrentGalaxy |
+ | Anime | Nyaa, SubsPlease, TorrentGalaxy |
++| Books | Library Genesis, The Pirate Bay, TorrentGalaxy |
+ 
+ Games are the only category that can run code. FitGirl is a repacker with a long, trusted track record; TorrentGalaxy games come from many uploaders, so check who posted what you run. If a source is down, the search carries on without it, and torlink tells you which one is offline.
+ 
+diff --git a/src/cli/args.test.ts b/src/cli/args.test.ts
+index 8dc019f..de3108f 100644
+--- a/src/cli/args.test.ts
++++ b/src/cli/args.test.ts
+@@ -108,9 +108,9 @@ describe("parseCliArgs", () => {
+   });
+   it("rejects invalid headless searches", () => {
+     expect(parseCliArgs(["search"])).toEqual({ kind: "invalid", arg: "search (missing query)" });
+-    expect(parseCliArgs(["search", "ubuntu", "--category", "books"])).toEqual({
++    expect(parseCliArgs(["search", "ubuntu", "--category", "music"])).toEqual({
+       kind: "invalid",
+-      arg: "search (invalid category 'books')",
++      arg: "search (invalid category 'music')",
+     });
+     expect(parseCliArgs(["search", "ubuntu", "--limit", "10"])).toEqual({
+       kind: "invalid",
+diff --git a/src/cli/args.ts b/src/cli/args.ts
+index 29642b5..8db9206 100644
+--- a/src/cli/args.ts
++++ b/src/cli/args.ts
+@@ -4,7 +4,7 @@ import { parseDuration } from "../util/duration";
+ import { validPort, type NetworkOptions } from "../download/network";
+ import { isHelpTopic, type HelpTopic } from "./help";
+ 
+-export type SearchCategory = "games" | "movies" | "tv" | "anime";
++export type SearchCategory = "games" | "movies" | "tv" | "anime" | "books";
+ 
+ export type CliCommand =
+   | { kind: "version" }
+@@ -224,7 +224,8 @@ function parseCommand(argv: string[]): CliCommand {
+       category === "games" ||
+       category === "movies" ||
+       category === "tv" ||
+-      category === "anime"
++      category === "anime" ||
++      category === "books"
+     ) {
+       return { kind: "search", query, category, timeoutMs };
+     }
+diff --git a/src/cli/help.ts b/src/cli/help.ts
+index 6adbce5..af0e67b 100644
+--- a/src/cli/help.ts
++++ b/src/cli/help.ts
+@@ -27,7 +27,7 @@ in the TUI
+                            that window
+ 
+ flags
+-  --category <name>        search: games, movies, tv or anime
++  --category <name>        search: games, movies, tv, anime or books
+   --timeout <dur>          search: cap the whole search (default 45s)
+   --to <dir>               watch, serve: where files land
+   --seed-time <dur>        seed, watch, serve: stop seeding a torrent that long
+@@ -74,7 +74,7 @@ export const HELP_TOPICS = {
+   search: `torlnk search <query>
+ 
+ flags
+-  --category <name>        games, movies, tv or anime
++  --category <name>        games, movies, tv, anime or books
+   --timeout <dur>          cap the whole search (default 45s; 20s, 2m)
+   --interface <name|ip>    bind the search to one interface: torlnk help
+                            network
+@@ -210,7 +210,7 @@ indexers
+                            Atom feed; {query} becomes what you searched for,
+                            and the rest (a key, a category filter) is sent as
+                            written
+-  categories               the tabs it feeds (games, movies, tv, anime); with
++  categories               its tabs (games, movies, tv, anime, books); with
+                            none it shows under All only
+   a row needs              a magnet link, its .torrent file (an enclosure, or a
+                            link ending in .torrent) or an info hash
+diff --git a/src/cli/search.ts b/src/cli/search.ts
+index 6da0f05..1a0f316 100644
+--- a/src/cli/search.ts
++++ b/src/cli/search.ts
+@@ -44,6 +44,7 @@ const GROUPS: Record<SearchCategory, SourceGroup> = {
+   movies: "Movies",
+   tv: "TV",
+   anime: "Anime",
++  books: "Books",
+ };
+ 
+ function selectSources(category: OutputCategory): readonly Source[] {
+diff --git a/src/config/indexers.test.ts b/src/config/indexers.test.ts
+index 7b926b8..be6112a 100644
+--- a/src/config/indexers.test.ts
++++ b/src/config/indexers.test.ts
+@@ -63,7 +63,7 @@ describe("parseIndexers", () => {
+       'indexer "ok" skipped: its name is already used above',
+       'indexer "plain" skipped: its url has no {query}',
+       'indexer "ftp" skipped: it needs a "url" starting with http:// or https://',
+-      'indexer "typo" skipped: unknown category "music" (games, movies, tv, anime)',
++      'indexer "typo" skipped: unknown category "music" (games, movies, tv, anime, books)',
+       'indexer #6 skipped: it needs a "name" with a letter or digit in it',
+       'indexer #7 skipped: it needs a "name" with a letter or digit in it',
+     ]);
+diff --git a/src/config/indexers.ts b/src/config/indexers.ts
+index c8d275a..fa677ac 100644
+--- a/src/config/indexers.ts
++++ b/src/config/indexers.ts
+@@ -23,6 +23,7 @@ const GROUPS: Record<string, SourceGroup> = {
+   movies: "Movies",
+   tv: "TV",
+   anime: "Anime",
++  books: "Books",
+ };
+ 
+ export interface ParsedIndexers {
+@@ -43,7 +44,7 @@ function categoriesOf(raw: unknown): SourceGroup[] | string {
+   const groups: SourceGroup[] = [];
+   for (const c of raw) {
+     const group = typeof c === "string" ? GROUPS[c.trim().toLowerCase()] : undefined;
+-    if (!group) return `unknown category ${JSON.stringify(c)} (games, movies, tv, anime)`;
++    if (!group) return `unknown category ${JSON.stringify(c)} (games, movies, tv, anime, books)`;
+     if (!groups.includes(group)) groups.push(group);
+   }
+   return groups;
+diff --git a/src/download/books.test.ts b/src/download/books.test.ts
+new file mode 100644
+index 0000000..02440b3
+--- /dev/null
++++ b/src/download/books.test.ts
+@@ -0,0 +1,72 @@
++import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
++import { createHash } from "node:crypto";
++import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import path from "node:path";
++import { BookDownloads } from "./books";
++import { bookLink } from "../sources/bookLink";
++
++const BODY = "a whole book";
++const MD5 = createHash("md5").update(BODY).digest("hex");
++const LINK = bookLink("https://libgen.vg", MD5, "Book.epub");
++
++// The site: the book's page first, then the file it points to.
++function serve(file: () => Response): void {
++  vi.stubGlobal(
++    "fetch",
++    vi.fn(async (url: string) =>
++      url.includes("/ads.php")
++        ? new Response(`<a href="get.php?md5=${MD5}&key=ABC123">GET</a>`)
++        : file(),
++    ),
++  );
++}
++
++let dir: string;
++beforeEach(async () => {
++  dir = await mkdtemp(path.join(tmpdir(), "torlnk-books-"));
++});
++afterEach(async () => {
++  vi.unstubAllGlobals();
++  await rm(dir, { recursive: true, force: true });
++});
++
++function download(books = new BookDownloads()): Promise<string> {
++  return new Promise((resolve) => {
++    books.add("id", LINK, dir, { onDone: () => resolve("done"), onError: resolve });
++  });
++}
++
++describe("BookDownloads", () => {
++  it("saves a file that matches its MD5", async () => {
++    serve(() => new Response(BODY));
++    expect(await download()).toBe("done");
++    expect(await readFile(path.join(dir, "Book.epub"), "utf8")).toBe(BODY);
++  });
++
++  it("keeps nothing of a damaged file", async () => {
++    serve(() => new Response("something else"));
++    expect(await download()).toContain("damaged");
++    await vi.waitFor(async () => expect(await readdir(dir)).toEqual([]));
++  });
++
++  it("refuses a web page sent in place of the file", async () => {
++    serve(() => new Response("<html>", { headers: { "content-type": "text/html" } }));
++    expect(await download()).toContain("web page");
++  });
++
++  it("never overwrites a different file of the same name", async () => {
++    serve(() => new Response(BODY));
++    await writeFile(path.join(dir, "Book.epub"), "mine");
++    expect(await download()).toContain("already there");
++    expect(await readFile(path.join(dir, "Book.epub"), "utf8")).toBe("mine");
++  });
++
++  it("completes when run again after a pause", async () => {
++    serve(() => new Response(BODY));
++    const books = new BookDownloads();
++    books.add("id", LINK, dir, {});
++    books.remove("id");
++    expect(await download(books)).toBe("done");
++  });
++});
+diff --git a/src/download/books.ts b/src/download/books.ts
+new file mode 100644
+index 0000000..7aac4fa
+--- /dev/null
++++ b/src/download/books.ts
+@@ -0,0 +1,187 @@
++import { createHash } from "node:crypto";
++import { createReadStream, promises as fs, rmSync } from "node:fs";
++import path from "node:path";
++import { LIBGEN_MIRRORS, parseBookLink } from "../sources/bookLink";
++import { USER_AGENT } from "../util/net";
++import type { AddHandlers, TorrentProgress } from "./engine";
++
++// Gives up on a server that has sent nothing for this long.
++const STALL_MS = 60_000;
++const PAGE_TIMEOUT_MS = 15_000;
++
++interface Job {
++  ctrl: AbortController;
++  part: string;
++  name: string;
++  total: number;
++  downloaded: number;
++  // Bytes counted at the start of the current speed window.
++  mark: { at: number; bytes: number };
++  speed: number;
++}
++
++async function md5Of(file: string): Promise<string> {
++  const hash = createHash("md5");
++  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
++  return hash.digest("hex");
++}
++
++// The book's page hands out a one-time link to the file.
++async function fileAddress(md5: string, signal: AbortSignal): Promise<string> {
++  let why = "no LibGen mirror answered";
++  for (const mirror of LIBGEN_MIRRORS) {
++    try {
++      const res = await fetch(`${mirror}/ads.php?md5=${md5}`, {
++        headers: { "User-Agent": USER_AGENT },
++        signal: AbortSignal.any([signal, AbortSignal.timeout(PAGE_TIMEOUT_MS)]),
++      });
++      const html = await res.text();
++      const found = new RegExp(`get\\.php\\?md5=${md5}&key=[A-Za-z0-9]+`, "i").exec(html);
++      if (found) return `${mirror}/${found[0]}`;
++      why = `LibGen gave no download link (HTTP ${res.status})`;
++    } catch (e) {
++      if (signal.aborted) throw e;
++    }
++  }
++  throw new Error(why);
++}
++
++// Downloads LibGen files for the engine, which hands it the rows whose link is
++// a book's page and reports them like torrents. A paused or interrupted file
++// starts over: books are small, and the finished file is always checked
++// against its MD5.
++export class BookDownloads {
++  private jobs = new Map<string, Job>();
++  // The last run on each part file, so that a resume never writes a file the
++  // run it replaces has still to delete.
++  private running = new Map<string, Promise<void>>();
++
++  add(id: string, link: string, dir: string, handlers: AddHandlers): void {
++    this.remove(id);
++    const book = parseBookLink(link)!;
++    const job: Job = {
++      ctrl: new AbortController(),
++      part: path.join(dir, `.${book.md5}.part`),
++      name: book.fileName,
++      total: 0,
++      downloaded: 0,
++      mark: { at: Date.now(), bytes: 0 },
++      speed: 0,
++    };
++    this.jobs.set(id, job);
++    const before = this.running.get(job.part) ?? Promise.resolve();
++    const run = before.then(() => this.run(job, book.md5, dir, handlers));
++    this.running.set(job.part, run);
++    void run.finally(() => {
++      if (this.running.get(job.part) === run) this.running.delete(job.part);
++    });
++  }
++
++  private async run(job: Job, md5: string, dir: string, handlers: AddHandlers): Promise<void> {
++    const { signal } = job.ctrl;
++    const target = path.join(dir, job.name);
++    const done = (): void => {
++      handlers.onMetadata?.({ name: job.name, total: job.total, files: 1 });
++      handlers.onDone?.();
++    };
++    try {
++      if (signal.aborted) return;
++      await fs.mkdir(dir, { recursive: true });
++      const existing = await fs.stat(target).catch(() => null);
++      if (existing) {
++        if ((await md5Of(target)) !== md5) {
++          throw new Error("a different file with this name is already there");
++        }
++        job.total = job.downloaded = existing.size;
++        if (!signal.aborted) done();
++        return;
++      }
++      await this.fetchFile(job, md5, handlers);
++      if (signal.aborted) return;
++      await fs.rename(job.part, target);
++      done();
++    } catch (e) {
++      if (!signal.aborted) handlers.onError?.(e instanceof Error ? e.message : String(e));
++    } finally {
++      await fs.rm(job.part, { force: true }).catch(() => {});
++    }
++  }
++
++  private async fetchFile(job: Job, md5: string, handlers: AddHandlers): Promise<void> {
++    const stall = new AbortController();
++    const signal = AbortSignal.any([job.ctrl.signal, stall.signal]);
++    let timer = setTimeout(() => stall.abort(), STALL_MS);
++    try {
++      const url = await fileAddress(md5, signal);
++      const res = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal });
++      if (!res.ok || !res.body) throw new Error(`LibGen returned HTTP ${res.status}`);
++      if (res.headers.get("content-type")?.startsWith("text/html")) {
++        await res.body.cancel();
++        throw new Error("LibGen sent a web page instead of the file, try again later");
++      }
++      job.total = Number(res.headers.get("content-length")) || 0;
++      handlers.onMetadata?.({ name: job.name, total: job.total, files: 1 });
++
++      const hash = createHash("md5");
++      const file = await fs.open(job.part, "w");
++      try {
++        for await (const chunk of res.body) {
++          clearTimeout(timer);
++          timer = setTimeout(() => stall.abort(), STALL_MS);
++          hash.update(chunk);
++          await file.writeFile(chunk);
++          job.downloaded += chunk.length;
++        }
++      } finally {
++        await file.close();
++      }
++      if (hash.digest("hex") !== md5) throw new Error("the file arrived damaged, try again");
++      job.total = job.downloaded;
++    } catch (e) {
++      if (stall.signal.aborted) throw new Error("the download stalled");
++      throw e;
++    } finally {
++      clearTimeout(timer);
++    }
++  }
++
++  stats(id: string): TorrentProgress | null {
++    const job = this.jobs.get(id);
++    if (!job) return null;
++    const now = Date.now();
++    const elapsed = now - job.mark.at;
++    if (elapsed >= 1000) {
++      job.speed = ((job.downloaded - job.mark.bytes) * 1000) / elapsed;
++      job.mark = { at: now, bytes: job.downloaded };
++    }
++    const left = job.total - job.downloaded;
++    return {
++      progress: job.total ? Math.min(1, job.downloaded / job.total) : 0,
++      downloaded: job.downloaded,
++      total: job.total,
++      speed: job.speed,
++      uploadSpeed: 0,
++      uploaded: 0,
++      peers: 0,
++      timeRemaining: job.speed > 0 && left > 0 ? (left / job.speed) * 1000 : Infinity,
++      name: job.name,
++    };
++  }
++
++  // Stops the download. A finished file stays where it is.
++  remove(id: string): void {
++    this.jobs.get(id)?.ctrl.abort();
++    this.jobs.delete(id);
++  }
++
++  destroy(): void {
++    // The process may exit before the aborted runs get to tidy up.
++    for (const job of this.jobs.values()) {
++      job.ctrl.abort();
++      try {
++        rmSync(job.part, { force: true });
++      } catch {}
++    }
++    this.jobs.clear();
++  }
++}
+diff --git a/src/download/engine.ts b/src/download/engine.ts
+index f43390a..70c3d97 100644
+--- a/src/download/engine.ts
++++ b/src/download/engine.ts
+@@ -14,6 +14,8 @@ import {
+   type NetworkStatus,
+ } from "./network";
+ import { cleanText, truncate } from "../util/format";
++import { isBookLink } from "../sources/bookLink";
++import { BookDownloads } from "./books";
+ import { VERSION } from "../version";
+ 
+ // How torlink names itself: to HTTP trackers as their user agent, and to
+@@ -240,6 +242,9 @@ export class TorrentEngine {
+   // would not start), cleared on the next rebuild.
+   private lastError: string | null = null;
+ 
++  // Files fetched over HTTP, which share the queue with torrents (books.ts).
++  private books = new BookDownloads();
++
+   constructor(opts: EngineOptions = {}) {
+     const { onNetwork, interfaces, guardIntervalMs, ...net } = opts;
+     this.onNetwork = onNetwork;
+@@ -487,6 +492,11 @@ export class TorrentEngine {
+     isPrivate?: boolean,
+     whole?: number[],
+   ): void {
++    const link = typeof source === "function" ? source() : source;
++    if (isBookLink(link)) {
++      this.books.add(id, link, dir, handlers);
++      return;
++    }
+     const reg: Registration = {
+       source,
+       dir,
+@@ -659,7 +669,7 @@ export class TorrentEngine {
+ 
+   stats(id: string): TorrentProgress | null {
+     const t = this.torrents.get(id);
+-    if (!t) return null;
++    if (!t) return this.books.stats(id);
+ 
+     let progress = 0;
+     let downloaded = 0;
+@@ -702,6 +712,7 @@ export class TorrentEngine {
+   }
+ 
+   remove(id: string): void {
++    this.books.remove(id);
+     this.registry.delete(id);
+     const t = this.torrents.get(id);
+     this.torrents.delete(id);
+@@ -711,6 +722,7 @@ export class TorrentEngine {
+   }
+ 
+   destroy(): void {
++    this.books.destroy();
+     this.generation++;
+     this.stopGuard?.();
+     this.stopGuard = null;
+diff --git a/src/download/queue.books.test.ts b/src/download/queue.books.test.ts
+new file mode 100644
+index 0000000..6f3c6c6
+--- /dev/null
++++ b/src/download/queue.books.test.ts
+@@ -0,0 +1,88 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import { createHash } from "node:crypto";
++import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
++import { tmpdir } from "node:os";
++import path from "node:path";
++import { DownloadQueue } from "./queue";
++import { bookLink } from "../sources/bookLink";
++
++// The real queue and engine; only the site is faked.
++const BODY = "first half, second half";
++const MD5 = createHash("md5").update(BODY).digest("hex");
++const LINK = bookLink("https://libgen.vg", MD5, "Book.epub");
++
++// While held, the file stops halfway.
++let held = true;
++
++beforeEach(() => {
++  held = true;
++  vi.stubGlobal(
++    "fetch",
++    vi.fn(async (url: string, init: RequestInit) => {
++      if (url.includes("/ads.php")) return new Response(`get.php?md5=${MD5}&key=K1`);
++      const stream = new ReadableStream({
++        start(c) {
++          c.enqueue(Buffer.from(BODY.slice(0, 11)));
++          const rest = (): void => {
++            c.enqueue(Buffer.from(BODY.slice(11)));
++            c.close();
++          };
++          if (!held) return rest();
++          init.signal!.addEventListener("abort", () => c.error(new Error("aborted")));
++        },
++      });
++      return new Response(stream, { headers: { "content-length": String(BODY.length) } });
++    }),
++  );
++});
++
++let dir: string;
++beforeEach(async () => {
++  dir = await mkdtemp(path.join(tmpdir(), "torlnk-queue-"));
++});
++afterEach(async () => {
++  vi.unstubAllGlobals();
++  vi.unstubAllEnvs();
++  await rm(dir, { recursive: true, force: true });
++});
++
++const add = (q: DownloadQueue): void =>
++  q.add({ id: MD5, name: "Book.epub", magnet: LINK, source: "libgen" }, dir);
++
++describe("DownloadQueue with a book", () => {
++  it("pauses, resumes and finishes without seeding", async () => {
++    vi.stubEnv("TORLINK_SEED_ON_COMPLETE", "1");
++    const q = new DownloadQueue();
++    add(q);
++    await vi.waitFor(() => expect(q.getItems()[0]!.progress).toBeGreaterThan(0), { timeout: 3000 });
++
++    q.pause(MD5);
++    expect(q.getItems()[0]!.status).toBe("paused");
++    await vi.waitFor(async () => expect(await readdir(dir)).toEqual([]));
++
++    held = false;
++    q.resume(MD5);
++    await vi.waitFor(() => expect(q.getHistory()).toHaveLength(1), { timeout: 3000 });
++    expect(await readFile(path.join(dir, "Book.epub"), "utf8")).toBe(BODY);
++    expect(q.getItems()).toEqual([]);
++    q.startSeeding(q.getHistory()[0]!);
++    expect(q.getSeeds()).toEqual([]);
++    q.suspend();
++  });
++
++  it("leaves nothing behind when cancelled", async () => {
++    const q = new DownloadQueue();
++    add(q);
++    await vi.waitFor(() => expect(q.getItems()[0]!.progress).toBeGreaterThan(0), { timeout: 3000 });
++    q.cancel(MD5);
++    await vi.waitFor(async () => expect(await readdir(dir)).toEqual([]));
++    q.suspend();
++  });
++
++  it("does not download a book to export a .torrent", async () => {
++    const q = new DownloadQueue();
++    expect(await q.fetchAndExportTorrent({ id: MD5, name: "Book.epub", magnet: LINK }, dir)).toBeNull();
++    expect(fetch).not.toHaveBeenCalled();
++    q.suspend();
++  });
++});
+diff --git a/src/download/queue.ts b/src/download/queue.ts
+index 68d8a32..403c37b 100644
+--- a/src/download/queue.ts
++++ b/src/download/queue.ts
+@@ -18,6 +18,7 @@ import { deleteSeedData } from "./delete-data";
+ import { writePlaylists } from "./playlist";
+ import { disarmBootMarker } from "./bootguard";
+ import { trackersOf } from "../sources/magnet";
++import { isBookLink } from "../sources/bookLink";
+ import type { QueueItem, SeedItem } from "./types";
+ import type { SourceId } from "../sources/types";
+ 
+@@ -376,7 +377,8 @@ export class DownloadQueue extends EventEmitter {
+     this.recordHistory(it);
+     this.items.delete(it.id);
+     // Local policy: a finished download stops unless seeding is asked for.
+-    const seed = process.env.TORLINK_SEED_ON_COMPLETE === "1";
++    // A file fetched over HTTP has no swarm to seed to.
++    const seed = process.env.TORLINK_SEED_ON_COMPLETE === "1" && !isBookLink(it.magnet);
+     if (seed) this.beginSeed(it);
+     // Only here, never when a restored seed passes verification: that fires
+     // on every launch, and would put back a playlist the user deleted.
+@@ -538,6 +540,8 @@ export class DownloadQueue extends EventEmitter {
+     input: { id: string; name: string; magnet: string; private?: boolean },
+     exportDir: string,
+   ): Promise<string | null> {
++    // A book has no .torrent, and adding it here would download it.
++    if (isBookLink(input.magnet)) return Promise.resolve(null);
+     // Fast path: cached from a previous download.
+     if (torrentMetaExists(input.id)) {
+       return exportTorrentMeta(input.id, input.name, exportDir);
+@@ -665,6 +669,7 @@ export class DownloadQueue extends EventEmitter {
+   startSeeding(h: HistoryItem): void {
+     if (this.seeds.get(h.id)?.status === "seeding") return;
+     if (this.items.has(h.id)) return; // don't seed a file that's downloading
++    if (isBookLink(h.magnet)) return; // not a torrent
+ 
+     const base: SeedItem = {
+       id: h.id,
+diff --git a/src/sources/bookLink.ts b/src/sources/bookLink.ts
+new file mode 100644
+index 0000000..d845678
+--- /dev/null
++++ b/src/sources/bookLink.ts
+@@ -0,0 +1,61 @@
++// A LibGen row is a file on a web server, not a torrent. It travels where a
++// magnet would, as the address of the book's page plus the file name to save:
++//   https://libgen.vg/ads.php?md5=<md5>#<file name>
++// Only these hosts are recognised, so no other address is ever fetched this way.
++export const LIBGEN_MIRRORS = [
++  "https://libgen.vg",
++  "https://libgen.la",
++  "https://libgen.gl",
++] as const;
++
++const LINK = /^https:\/\/libgen\.(?:vg|la|gl)\/ads\.php\?md5=([0-9a-f]{32})#(.+)$/;
++
++// Longest file name, in UTF-8 bytes. File systems stop at 255, and the part
++// file and playlists need room too.
++const MAX_NAME_BYTES = 180;
++
++// Names come from the site, so nothing that could leave the download folder,
++// hide the file or confuse a terminal gets through.
++export function safeFileName(stem: string, ext: string): string {
++  const clean = stem
++    .replace(/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "")
++    .replace(/[<>:"/\\|?*]/g, " ")
++    .replace(/\s+/g, " ")
++    .replace(/^[. ]+/, "")
++    .trim();
++  const suffix = `.${ext.replace(/[^a-z0-9]/gi, "").toLowerCase().slice(0, 8) || "bin"}`;
++  let out = "";
++  let bytes = Buffer.byteLength(suffix);
++  for (const ch of clean) {
++    bytes += Buffer.byteLength(ch);
++    if (bytes > MAX_NAME_BYTES) break;
++    out += ch;
++  }
++  out = out.replace(/[. ]+$/, "") || "book";
++  if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(out)) out = `_${out}`;
++  return out + suffix;
++}
++
++export function bookLink(mirror: string, md5: string, fileName: string): string {
++  return `${mirror}/ads.php?md5=${md5}#${encodeURIComponent(fileName)}`;
++}
++
++export function parseBookLink(link: string): { md5: string; fileName: string } | null {
++  const m = LINK.exec(link);
++  if (!m) return null;
++  let name: string;
++  try {
++    name = decodeURIComponent(m[2]!);
++  } catch {
++    return null;
++  }
++  const dot = name.lastIndexOf(".");
++  return {
++    md5: m[1]!,
++    fileName: dot > 0 ? safeFileName(name.slice(0, dot), name.slice(dot + 1)) : safeFileName(name, ""),
++  };
++}
++
++export function isBookLink(link: string): boolean {
++  return parseBookLink(link) !== null;
++}
+diff --git a/src/sources/libgen.test.ts b/src/sources/libgen.test.ts
+new file mode 100644
+index 0000000..ff1fdd8
+--- /dev/null
++++ b/src/sources/libgen.test.ts
+@@ -0,0 +1,101 @@
++import { describe, it, expect, vi, beforeEach } from "vitest";
++import { libgen, parseLibgen } from "./libgen";
++import { bookLink, parseBookLink, safeFileName } from "./bookLink";
++import { fetchResilient } from "../util/net";
++
++vi.mock("../util/net", async (importOriginal) => {
++  const actual = await importOriginal<typeof import("../util/net")>();
++  return { ...actual, fetchResilient: vi.fn() };
++});
++
++const mockFetch = vi.mocked(fetchResilient);
++const MD5 = "0fc6a1a51ea11b894d78117a553bb1f5";
++
++const row = (over: Partial<Record<"title" | "ext" | "language" | "links", string>> = {}): string => `<tr>
++<td>${over.title ?? `<a title="Add/Edit : 2020<br>x" href="edition.php?id=1">Frankenstein <i></i></a><br><a href="edition.php?id=1"><i><font color="green"> 9780000000000</font></i></a>`}</td>
++<td>Shelley, Mary (Author); Someone Else</td>
++<td>Project Gutenberg</td>
++<td><nobr>1993</nobr></td>
++<td>${over.language ?? "English"}</td>
++<td>0</td>
++<td><nobr><a href="/file.php?id=1">170 kB</a></nobr></td>
++<td>${over.ext ?? "epub"}</td>
++<td>${over.links ?? `<a href="/ads.php?md5=${MD5}">1</a>`}</td>
++</tr>`;
++
++const page = (rows: string): string =>
++  `<input name="req"><table id="tablelibgen"><tr><th>Title</th></tr>${rows}</table>`;
++
++const answer = (body: string, status = 200): Response =>
++  ({ ok: status < 400, status, text: async () => body }) as unknown as Response;
++
++beforeEach(() => {
++  mockFetch.mockReset();
++});
++
++describe("parseLibgen", () => {
++  it("reads a row into a result", () => {
++    const [r] = parseLibgen(page(row()), "https://libgen.vg");
++    expect(r).toMatchObject({
++      infoHash: MD5,
++      name: "Shelley, Mary - Frankenstein (1993).epub",
++      sizeBytes: 170 * 1024,
++      source: "libgen",
++    });
++    expect(parseBookLink(r!.magnet)).toEqual({ md5: MD5, fileName: r!.name });
++  });
++
++  it("says which language a book is in when it is not English", () => {
++    const [r] = parseLibgen(page(row({ language: "German" })), "https://libgen.vg");
++    expect(r!.name).toContain("(1993, German)");
++  });
++
++  it("skips rows with no file or a type that is not a book", () => {
++    const rows = row({ links: "" }) + row({ ext: "exe" });
++    expect(parseLibgen(page(rows), "https://libgen.vg")).toEqual([]);
++  });
++});
++
++describe("libgen search", () => {
++  it("has nothing to browse", async () => {
++    expect(await libgen.search(" ")).toEqual([]);
++    expect(mockFetch).not.toHaveBeenCalled();
++  });
++
++  it("moves to the next mirror when one fails", async () => {
++    mockFetch.mockRejectedValueOnce(new Error("down"));
++    mockFetch.mockResolvedValue(answer(page(row())));
++    const results = await libgen.search("frankenstein");
++    expect(results).toHaveLength(1);
++    expect(results[0]!.magnet.startsWith("https://libgen.la/")).toBe(true);
++  });
++
++  it("fails on a page that is not LibGen's", async () => {
++    mockFetch.mockResolvedValue(answer("<html>blocked</html>"));
++    await expect(libgen.search("frankenstein")).rejects.toThrow("unexpected answer");
++  });
++
++  it("takes an empty result as no matches", async () => {
++    mockFetch.mockResolvedValue(answer('<input name="req">'));
++    expect(await libgen.search("zzzz")).toEqual([]);
++  });
++});
++
++describe("book links", () => {
++  it("never lets a name leave the folder or hide the file", () => {
++    expect(safeFileName("../../.bashrc", "epub")).toBe("bashrc.epub");
++    const link = bookLink("https://libgen.vg", MD5, "../../etc/passwd.epub");
++    expect(parseBookLink(link)!.fileName).not.toMatch(/[\\/]|^\./);
++  });
++
++  it("cuts long names by bytes and keeps the extension", () => {
++    const name = safeFileName("進".repeat(200), "pdf");
++    expect(Buffer.byteLength(name)).toBeLessThanOrEqual(180);
++    expect(name.endsWith(".pdf")).toBe(true);
++  });
++
++  it("knows only LibGen's own pages", () => {
++    expect(parseBookLink(`https://example.com/ads.php?md5=${MD5}#a.epub`)).toBeNull();
++    expect(parseBookLink("magnet:?xt=urn:btih:abc")).toBeNull();
++  });
++});
+diff --git a/src/sources/libgen.ts b/src/sources/libgen.ts
+new file mode 100644
+index 0000000..8252430
+--- /dev/null
++++ b/src/sources/libgen.ts
+@@ -0,0 +1,151 @@
++import { fetchResilient, HttpError, USER_AGENT } from "../util/net";
++import { bookLink, LIBGEN_MIRRORS, safeFileName } from "./bookLink";
++import { unescapeEntities } from "./rss";
++import type { SearchOptions, Source, TorrentResult } from "./types";
++
++// The site answers 25 rows a page whatever it is asked for.
++const PAGES = 4;
++// A mirror that has not answered by now is passed over for the next one.
++const MIRROR_TIMEOUT_MS = 12_000;
++
++const BOOK_EXTENSIONS = new Set([
++  "azw", "azw3", "cbr", "cbz", "chm", "djvu", "doc", "docx", "epub", "fb2",
++  "lit", "mobi", "pdf", "prc", "rtf", "txt", "zip", "rar",
++]);
++
++const UNIT: Record<string, number> = { b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3 };
++
++// Tooltips carry "<br>" inside their attributes, so a tag does not simply end
++// at the first ">".
++const ATTRS = `(?:"[^"]*"|'[^']*'|[^>"'])*`;
++const TAG = new RegExp(`<${ATTRS}>`, "g");
++const ANCHOR = new RegExp(`<a\\s(${ATTRS})>([\\s\\S]*?)</a>`, "g");
++
++function text(html: string): string {
++  return unescapeEntities(html.replace(TAG, " ").replace(/&nbsp;/g, " "))
++    .replace(/\s+/g, " ")
++    .trim();
++}
++
++// The first link to the edition that reads as a title: the ones after it hold
++// the ISBNs, in a <font>. Rows without one still name their series in <b>.
++function titleOf(cell: string): string {
++  for (const m of cell.matchAll(ANCHOR)) {
++    if (!/href="edition\.php/.test(m[1]!) || m[2]!.includes("<font")) continue;
++    const t = text(m[2]!);
++    if (t) return t;
++  }
++  return text(/<b>([\s\S]*?)<\/b>/.exec(cell)?.[1] ?? "");
++}
++
++function authorOf(cell: string): string {
++  const first = text(cell).split(";")[0]!.replace(/\(Author\)/gi, "").replace(/\s+/g, " ").trim();
++  return first.length > 60 ? `${first.slice(0, 59)}…` : first;
++}
++
++export function parseLibgen(html: string, mirror: string): TorrentResult[] {
++  const start = html.indexOf('id="tablelibgen"');
++  if (start < 0) return [];
++  const end = html.indexOf("</table>", start);
++  const table = html.slice(start, end < 0 ? undefined : end);
++  const out: TorrentResult[] = [];
++  for (const row of table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)) {
++    const cells = [...row[1]!.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]!);
++    if (cells.length !== 9) continue;
++    const [titleCell, authorCell, , yearCell, languageCell, , sizeCell, extCell, links] = cells as [
++      string, string, string, string, string, string, string, string, string,
++    ];
++    const md5 = /ads\.php\?md5=([0-9a-f]{32})/i.exec(links)?.[1]?.toLowerCase();
++    const ext = text(extCell).toLowerCase();
++    const title = titleOf(titleCell);
++    if (!md5 || !title || !BOOK_EXTENSIONS.has(ext)) continue;
++
++    const size = /([\d.]+)\s*([kmg]?b)/i.exec(text(sizeCell));
++    const year = /\d{4}/.exec(text(yearCell))?.[0];
++    const language = text(languageCell);
++    const notes = [year, language && language !== "English" ? language : ""].filter(Boolean);
++    const stem = [authorOf(authorCell), title].filter(Boolean).join(" - ");
++    // Long titles are cut short so the notes survive the file name limit.
++    const name = safeFileName(
++      notes.length ? `${stem.slice(0, 120)} (${notes.join(", ")})` : stem,
++      ext,
++    );
++    out.push({
++      infoHash: md5,
++      name,
++      sizeBytes: size ? Math.round(Number(size[1]) * UNIT[size[2]!.toLowerCase()]!) : 0,
++      seeders: 0,
++      leechers: 0,
++      source: "libgen",
++      magnet: bookLink(mirror, md5, name),
++    });
++  }
++  return out;
++}
++
++async function fetchPage(
++  mirror: string,
++  query: string,
++  page: number,
++  opts: SearchOptions,
++): Promise<string> {
++  const limit = AbortSignal.timeout(MIRROR_TIMEOUT_MS);
++  const res = await fetchResilient(
++    `${mirror}/index.php?req=${encodeURIComponent(query)}&res=25&page=${page}`,
++    {
++      headers: { "User-Agent": USER_AGENT },
++      signal: opts.signal ? AbortSignal.any([opts.signal, limit]) : limit,
++      retries: 0,
++    },
++  );
++  if (!res.ok) throw new HttpError(res.status, `LibGen returned ${res.status}`);
++  const html = await res.text();
++  // A search with no matches still carries the search form. A page with
++  // neither is an outage or a block, not an empty answer.
++  if (!html.includes('id="tablelibgen"') && !html.includes('name="req"')) {
++    throw new Error("LibGen sent an unexpected answer");
++  }
++  return html;
++}
++
++async function search(query: string, opts: SearchOptions = {}): Promise<TorrentResult[]> {
++  const q = query.trim();
++  // There is nothing to browse: LibGen is search only.
++  if (!q) return [];
++
++  let lastError: unknown;
++  for (const mirror of LIBGEN_MIRRORS) {
++    let first: string;
++    try {
++      first = await fetchPage(mirror, q, 1, opts);
++    } catch (e) {
++      if (opts.signal?.aborted) throw e;
++      lastError = e;
++      continue;
++    }
++    const rows = parseLibgen(first, mirror);
++    // Deeper pages are best effort: losing one narrows the list, no more.
++    const deeper = rows.length
++      ? await Promise.all(
++          Array.from({ length: PAGES - 1 }, (_, i) =>
++            fetchPage(mirror, q, i + 2, opts)
++              .then((html) => parseLibgen(html, mirror))
++              .catch(() => [] as TorrentResult[]),
++          ),
++        )
++      : [];
++    const byHash = new Map<string, TorrentResult>();
++    for (const r of [rows, ...deeper].flat()) if (!byHash.has(r.infoHash)) byHash.set(r.infoHash, r);
++    return [...byHash.values()];
++  }
++  throw lastError;
++}
++
++export const libgen: Source = {
++  id: "libgen",
++  label: "LibGen",
++  groups: ["Books"],
++  homepage: LIBGEN_MIRRORS[0],
++  reportsHealth: false,
++  search,
++};
+diff --git a/src/sources/piratebay.ts b/src/sources/piratebay.ts
+index a391aef..fb6695e 100644
+--- a/src/sources/piratebay.ts
++++ b/src/sources/piratebay.ts
+@@ -7,6 +7,10 @@ const API = "https://apibay.org";
+ const MOVIE_CATS = new Set([201, 202, 207, 209]);
+ const TV_CATS = new Set([205, 208]);
+ 
++// Audio books, e-books and comics.
++const BOOK_CATS = new Set([102, 601, 602]);
++
++const TOP_BOOKS = `${API}/precompiled/data_top100_601.json`;
+ const TOP_MOVIES = `${API}/precompiled/data_top100_207.json`;
+ const TOP_TV = `${API}/precompiled/data_top100_208.json`;
+ 
+@@ -103,3 +107,12 @@ export const tpbTv: Source = {
+   reportsHealth: true,
+   search: (query, opts = {}) => search(query, TV_CATS, TOP_TV, "tpb-tv", opts),
+ };
++
++export const tpbBooks: Source = {
++  id: "tpb-books",
++  label: "TPB",
++  groups: ["Books"],
++  homepage: "https://thepiratebay.org",
++  reportsHealth: true,
++  search: (query, opts = {}) => search(query, BOOK_CATS, TOP_BOOKS, "tpb-books", opts),
++};
+diff --git a/src/sources/registry.ts b/src/sources/registry.ts
+index 9170196..fca46fb 100644
+--- a/src/sources/registry.ts
++++ b/src/sources/registry.ts
+@@ -3,8 +3,9 @@ import { eztv } from "./eztv";
+ import { fitgirl } from "./fitgirl";
+ import { nyaa } from "./nyaa";
+ import { subsplease } from "./subsplease";
+-import { tpbMovies, tpbTv } from "./piratebay";
+-import { tgxAnime, tgxGames, tgxMovies, tgxTv } from "./torrentgalaxy";
++import { tpbBooks, tpbMovies, tpbTv } from "./piratebay";
++import { libgen } from "./libgen";
++import { tgxAnime, tgxBooks, tgxGames, tgxMovies, tgxTv } from "./torrentgalaxy";
+ import { yts } from "./yts";
+ import type { Source, SourceGroup, SourceId } from "./types";
+ 
+@@ -21,6 +22,9 @@ const BUILT_IN: readonly Source[] = [
+   tgxMovies,
+   tgxTv,
+   tgxAnime,
++  libgen,
++  tgxBooks,
++  tpbBooks,
+ ];
+ 
+ // The built-in list, then the indexers the user added in config.json. One array,
+@@ -41,7 +45,7 @@ export function getSource(id: SourceId): Source {
+   return SOURCES.find((s) => s.id === id) ?? DEFAULT_SOURCE;
+ }
+ 
+-const GROUP_ORDER: readonly SourceGroup[] = ["Games", "Movies", "TV", "Anime"];
++const GROUP_ORDER: readonly SourceGroup[] = ["Games", "Movies", "TV", "Anime", "Books"];
+ 
+ export function sourcesByGroup(): { group: SourceGroup; sources: Source[] }[] {
+   return GROUP_ORDER.map((group) => ({
+diff --git a/src/sources/torrentgalaxy.ts b/src/sources/torrentgalaxy.ts
+index e49776e..4e58bfb 100644
+--- a/src/sources/torrentgalaxy.ts
++++ b/src/sources/torrentgalaxy.ts
+@@ -91,3 +91,5 @@ export const tgxGames = tgx("tgx-games", "Games");
+ export const tgxMovies = tgx("tgx-movies", "Movies");
+ export const tgxTv = tgx("tgx-tv", "TV");
+ export const tgxAnime = tgx("tgx-anime", "Anime");
++// The site's Books filter takes its E-books category along.
++export const tgxBooks = tgx("tgx-books", "Books");
+diff --git a/src/sources/types.ts b/src/sources/types.ts
+index 949cdb3..e3a3273 100644
+--- a/src/sources/types.ts
++++ b/src/sources/types.ts
+@@ -10,7 +10,10 @@ export type BuiltInSourceId =
+   | "tgx-games"
+   | "tgx-movies"
+   | "tgx-tv"
+-  | "tgx-anime";
++  | "tgx-anime"
++  | "tgx-books"
++  | "tpb-books"
++  | "libgen";
+ 
+ // An indexer the user added in config.json is a source with an id of its own,
+ // built from the name they gave it (see config/indexers.ts), so an id is a
+@@ -23,7 +26,7 @@ export const CUSTOM_SOURCE_PREFIX = "custom:";
+ // No info hash starts like this, so the two are never mistaken for each other.
+ export const LINK_KEY = "link:";
+ 
+-export type SourceGroup = "Games" | "Movies" | "TV" | "Anime";
++export type SourceGroup = "Games" | "Movies" | "TV" | "Anime" | "Books";
+ 
+ export interface TorrentResult {
+   infoHash: string;
+diff --git a/src/ui/components/Downloads.tsx b/src/ui/components/Downloads.tsx
+index 65ca36d..892e1a5 100644
+--- a/src/ui/components/Downloads.tsx
++++ b/src/ui/components/Downloads.tsx
+@@ -20,6 +20,7 @@ const ROWS_PER_ACTIVE = 2;
+ const MARK = 2;
+ 
+ const PAUSED = "#7c7785";
++import { isBookLink } from "../../sources/bookLink";
+ 
+ function statusColor(status: QueueItem["status"]): string {
+   if (status === "failed") return COLOR.bad;
+@@ -41,7 +42,9 @@ function rightStats(it: QueueItem): string {
+     if (it.trackerError && it.peers === 0) return `${it.progress}%  ${it.trackerError}`;
+     const speed = formatBytesPerSec(it.speed) || "…";
+     const eta = it.eta ? `  ${formatEtaShort(it.eta)}` : "";
+-    return `${it.progress}%  ${speed}  ${ICON.peer}${it.peers}${eta}`;
++    // A web download has no peers to count.
++    const peers = isBookLink(it.magnet) ? "" : `  ${ICON.peer}${it.peers}`;
++    return `${it.progress}%  ${speed}${peers}${eta}`;
+   }
+   if (it.status === "paused") return `paused  ${it.progress}%`;
+   if (it.status === "queued") return `queued  ${it.progress}%`;
+diff --git a/src/ui/components/Results.tsx b/src/ui/components/Results.tsx
+index f9dec1a..c13c09c 100644
+--- a/src/ui/components/Results.tsx
++++ b/src/ui/components/Results.tsx
+@@ -162,7 +162,11 @@ export function Results() {
+     const base = cat?.group
+       ? search.results.filter((r) => getSource(r.source).groups?.includes(cat.group!))
+       : search.results;
+-    return sortResults(filterResults(base, hideDead, textFilter), sort);
++    const shown = sortResults(filterResults(base, hideDead, textFilter), sort);
++    // LibGen reports no seeders, so the default order would bury it under
++    // every torrent. In its own tab it goes first.
++    if (cat?.group !== "Books" || sort !== "none") return shown;
++    return [...shown.filter((r) => r.source === "libgen"), ...shown.filter((r) => r.source !== "libgen")];
+   }, [search.results, section, sort, hideDead, textFilter]);
+ 
+   const focused = region === "content";
+diff --git a/src/ui/store.ts b/src/ui/store.ts
+index bf1df7b..2fd44a1 100644
+--- a/src/ui/store.ts
++++ b/src/ui/store.ts
+@@ -7,7 +7,7 @@ import type { SourceGroup, SourceId } from "../sources/types";
+ 
+ export type View = "splash" | "browser";
+ 
+-export type Category = "all" | "games" | "movies" | "tv" | "anime";
++export type Category = "all" | "games" | "movies" | "tv" | "anime" | "books";
+ 
+ export type Section = Category | "downloads" | "seeding";
+ 
+@@ -17,6 +17,7 @@ export const CATEGORIES: { key: Category; label: string; group?: SourceGroup }[]
+   { key: "movies", label: "Movies", group: "Movies" },
+   { key: "tv", label: "TV", group: "TV" },
+   { key: "anime", label: "Anime", group: "Anime" },
++  { key: "books", label: "Books", group: "Books" },
+ ];
+ 
+ export type Region = "sidebar" | "content" | "help";
+diff --git a/src/ui/theme.ts b/src/ui/theme.ts
+index 0020b8a..959551a 100644
+--- a/src/ui/theme.ts
++++ b/src/ui/theme.ts
+@@ -41,6 +41,9 @@ const SOURCE_STYLE: Record<BuiltInSourceId, { tag: string; color: string }> = {
+   "tgx-movies": { tag: "TGX", color: "#e8a0bf" },
+   "tgx-tv": { tag: "TGX", color: "#e8a0bf" },
+   "tgx-anime": { tag: "TGX", color: "#e8a0bf" },
++  "tgx-books": { tag: "TGX", color: "#e8a0bf" },
++  "tpb-books": { tag: "TPB", color: "#5fd0c5" },
++  libgen: { tag: "LG", color: "#d9c27e" },
+ };
+ 
+ // Tolerant lookup: a source id may be absent (a pasted magnet / bare infohash) or

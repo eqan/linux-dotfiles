@@ -62,6 +62,22 @@ See Glide's [configuration guide](https://glide-browser.app/config) and
 is capped at 32 MiB. The 512 MiB disk cache, hardware acceleration, and tab
 unloading under system memory pressure stay enabled.
 
+## Torlink
+
+Bootstrap runs `~/.config/larbs/install-torlink`, which installs
+`webtorrent-cli`, then builds a pinned Torlink release with three local patches:
+TorrentGalaxy search in the Games, Movies, TV, and Anime tabs; a Books tab with
+Library Genesis, The Pirate Bay, and TorrentGalaxy; and no automatic seeding.
+Launch it with `torlnk`. Rerun the helper to reapply the package:
+
+```sh
+~/.config/larbs/install-torlink
+```
+
+The package version has an epoch, so `yay -Syu` keeps it instead of installing
+the unpatched AUR build. Upstream updates are therefore manual; see the
+[recipe notes](../.config/larbs/torlink/README.md).
+
 ## Boot configuration
 
 After confirming `/boot/efi` is mounted, configure the login session and GRUB.

@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
-# Stop detached AI coding-agent processes for the current user.
-# Processes with a controlling terminal are deliberately left alone.
+# Stop detached AI agents and memory-heavy Node.js services for the current user.
+# Processes with a controlling terminal and torrent downloads are left alone.
 
 set -u
 
 dry_run=0
+node_rss_mib=${STOPAI_NODE_RSS_MIB:-512}
+if [[ ! $node_rss_mib =~ ^[1-9][0-9]*$ ]]; then
+    printf 'STOPAI_NODE_RSS_MIB must be a positive integer.\n' >&2
+    exit 2
+fi
+
 case "${1:-}" in
     "") ;;
     -n|--dry-run) dry_run=1 ;;
     -h|--help)
         printf 'Usage: stop-ai-agents [--dry-run]\n'
-        printf 'Stop recognized background AI coding agents owned by this user.\n'
+        printf 'Stop detached AI agents and Node.js processes using at least %s MiB RSS.\n' "$node_rss_mib"
+        printf 'Attached processes, Torlink/WebTorrent downloads, package installs, and OpenRC services are left alone.\n'
+        printf 'Set STOPAI_NODE_RSS_MIB to change the Node.js memory threshold.\n'
         exit 0
         ;;
     *)
@@ -36,27 +44,54 @@ is_agent() {
     return 1
 }
 
-get_background_agent() {
-    local pid=$1 row state tty comm args
-    row=$(ps -p "$pid" -ww -o stat=,tty=,comm=,args= 2>/dev/null) || return 1
-    read -r state tty comm args <<< "$row"
-    [[ ${state:-} != *Z && ${tty:-} == '?' ]] && is_agent "${comm:-}" "${args:-}"
+is_heavy_node() {
+    local comm=$1 rss_kib=$2 args=$3
+
+    case "$comm" in
+        node|nodejs) ;;
+        *) return 1 ;;
+    esac
+
+    # stopai is not a torrent-download or package-install control.
+    case "$args" in
+        *torlnk*|*torlink*|*webtorrent*|*npm-cli.js*|*pnpm.cjs*|*yarn.js*|*npm\ install*|*pnpm\ install*|*yarn\ install*|*npm\ ci*|*makepkg*)
+            return 1
+            ;;
+    esac
+
+    [[ $rss_kib =~ ^[0-9]+$ ]] || return 1
+    ((rss_kib >= node_rss_mib * 1024))
+}
+
+get_background_candidate() {
+    local pid=$1 row state tty comm rss args
+    row=$(ps -p "$pid" -ww -o stat=,tty=,comm=,rss=,args= 2>/dev/null) || return 1
+    read -r state tty comm rss args <<< "$row"
+    [[ ${state:-} != *Z && ${tty:-} == '?' ]] || return 1
+    is_agent "${comm:-}" "${args:-}" || is_heavy_node "${comm:-}" "${rss:-0}" "${args:-}"
 }
 
 uid=$(id -u)
 pids=()
-printf 'Background AI agents for user %s:\n' "$(id -un)"
-printf '%-8s %-18s %s\n' PID PROCESS COMMAND
+declare -A candidate_kind=()
+printf 'Detached AI agents and heavy Node.js services for user %s:\n' "$(id -un)"
+printf '%-8s %-18s %-20s %s\n' PID PROCESS TYPE COMMAND
 
-while read -r pid tty comm args; do
+while read -r pid tty comm rss args; do
     [[ ${pid:-} =~ ^[0-9]+$ && ${tty:-} == '?' ]] || continue
-    is_agent "${comm:-}" "${args:-}" || continue
+    if is_agent "${comm:-}" "${args:-}"; then
+        candidate_kind[$pid]='AI agent'
+    elif is_heavy_node "${comm:-}" "${rss:-0}" "${args:-}"; then
+        candidate_kind[$pid]="Node.js ${rss} KiB RSS"
+    else
+        continue
+    fi
     pids+=("$pid")
-    printf '%-8s %-18s %s\n' "$pid" "$comm" "$args"
-done < <(ps -u "$uid" -ww -o pid=,tty=,comm=,args=)
+    printf '%-8s %-18s %-20s %s\n' "$pid" "$comm" "${candidate_kind[$pid]}" "$args"
+done < <(ps -u "$uid" -ww -o pid=,tty=,comm=,rss=,args=)
 
 if ((${#pids[@]} == 0)); then
-    printf 'No matching background agents found.\n'
+    printf 'No matching detached agents or heavy Node.js services found.\n'
     exit 0
 fi
 
@@ -66,14 +101,14 @@ if ((dry_run)); then
 fi
 
 for pid in "${pids[@]}"; do
-    get_background_agent "$pid" && kill -TERM "$pid" 2>/dev/null || :
+    get_background_candidate "$pid" && kill -TERM "$pid" 2>/dev/null || :
 done
 
 # Give agents a moment to flush state and exit before escalating.
 for _ in {1..10}; do
     remaining=0
     for pid in "${pids[@]}"; do
-        if kill -0 "$pid" 2>/dev/null && get_background_agent "$pid"; then
+        if kill -0 "$pid" 2>/dev/null && get_background_candidate "$pid"; then
             remaining=1
         fi
     done
@@ -82,10 +117,10 @@ for _ in {1..10}; do
 done
 
 for pid in "${pids[@]}"; do
-    if kill -0 "$pid" 2>/dev/null && get_background_agent "$pid"; then
+    if kill -0 "$pid" 2>/dev/null && get_background_candidate "$pid"; then
         kill -KILL "$pid" 2>/dev/null || :
         printf 'Force-stopped PID %s after it ignored TERM.\n' "$pid"
     fi
 done
 
-printf 'Stop request sent to %s background agent process(es).\n' "${#pids[@]}"
+printf 'Stop request sent to %s background process(es).\n' "${#pids[@]}"

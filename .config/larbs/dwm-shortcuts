@@ -104,7 +104,7 @@ Mod+Shift+c	Camera	Toggle floating camera preview
 Mod+Shift+s	Screenshots	Open screenshot actions; saved captures go in ~/screenshot
 Print	Screenshots	Save full-screen capture in ~/screenshot
 Shift+Print	Screenshots	Choose area/window/full screen; saved captures go in ~/screenshot
-Mod+Print	Recording	Open screen recording menu
+Mod+Print	Recording	Open recording menu; recordings go in ~/recordings
 Mod+Shift+Print / Mod+Delete	Recording	Stop screen recording
 Mod+ScrollLock	Keyboard	Toggle on-screen key display
 XF86Calculator	Tools	Open calculator

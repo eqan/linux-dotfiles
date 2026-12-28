@@ -1,0 +1,36 @@
+#!/bin/sh
+# Install the pinned, checksum-verified x86_64 Linux release of Asak.
+set -eu
+
+version=0.5.1
+platform=x86_64-unknown-linux-gnu
+asset="asak-$platform.tar.xz"
+expected_sha256=0294af8bd2d5abf20d0412ef37a30116675e95286bb5452a996b6365311395ab
+release_url="https://github.com/chaosprint/asak/releases/download/v$version"
+target="$HOME/.local/bin/asak"
+
+case "$(uname -s)/$(uname -m)" in
+	Linux/x86_64) ;;
+	*) echo 'The pinned Asak release currently supports x86_64 Linux only.' >&2; exit 1 ;;
+esac
+
+for tool in curl sha256sum tar install mktemp grep; do
+	command -v "$tool" >/dev/null 2>&1 || {
+		echo "Required command is missing: $tool" >&2
+		exit 1
+	}
+done
+
+if [ -x "$target" ] && "$target" --version 2>/dev/null | grep -Fxq "asak $version"; then
+	exit 0
+fi
+
+workdir=$(mktemp -d "${TMPDIR:-/tmp}/asak-install.XXXXXX")
+trap 'rm -rf "$workdir"' EXIT
+
+curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
+	"$release_url/$asset" -o "$workdir/$asset"
+printf '%s  %s\n' "$expected_sha256" "$workdir/$asset" | sha256sum -c -
+tar -xJf "$workdir/$asset" -C "$workdir" --strip-components=1 "$platform/asak"
+install -Dm755 "$workdir/asak" "$target"
+"$target" --version

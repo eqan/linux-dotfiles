@@ -1,0 +1,5 @@
+# Use PipeWire as the default device for CPAL-based TUIs such as Asak.
+defaults.namehint.basic off
+
+# Prefer 48 kHz for capture and playback streams routed through PipeWire.
+defaults.pipewire.rate 48000

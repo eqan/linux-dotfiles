@@ -23,15 +23,20 @@ server there.
 
 Completion suggestions appear while typing. Use `Ctrl-j` / `Ctrl-k` to move
 through them, `Ctrl-y` to accept one, or `Ctrl-x Ctrl-o` to request
-completion. LSP diagnostics appear inline and underlined.
+completion. Function signatures appear when entering a call or moving to its
+next argument; `Alt+l`, then `h` opens the parameter help manually. LSP
+diagnostics appear inline and underlined.
 
 Bootstrap enables native Vim input mode for Claude Code, Codex CLI, Cursor
 Agent, Grok Build, Gemini CLI, and Aider. Restart an agent session that was
 already running when its settings changed.
 
-Run `stopai` to stop recognized detached coding agents owned by your user.
-It leaves agents attached to a terminal alone. Use `stopai --dry-run` to
-inspect which processes it would stop.
+Run `stopai` to stop recognized detached coding agents and Node.js processes
+using at least 512 MiB of resident memory. It leaves terminal-attached
+processes, Torlink/WebTorrent downloads, active package installs, and OpenRC
+system services alone.
+Use `stopai --dry-run` to inspect the matches. Set
+`STOPAI_NODE_RSS_MIB=256 stopai` to lower the Node.js memory threshold.
 
 ## File previews and document tools
 
@@ -85,6 +90,7 @@ for Arabic-script glyphs.
 | `Alt+c` | Compile the current file; `.tex` uses Tectonic |
 | `Alt+p` | Preview the current file |
 | `Alt+u` | Toggle Urdu/Arabic right-to-left shaping |
+| `Alt+Shift+r` | Reload `init.vim` and LSP mappings without restarting Neovim |
 
 ### Terminal panels
 
@@ -104,6 +110,7 @@ for Arabic-script glyphs.
 | `Alt+g` | Toggle Vimagit Git review |
 | `Alt+Shift+m` | Open Vimagit directly |
 | `Alt+l`, then `r` / `a` / `d` | Rename / code actions / diagnostic under cursor |
+| `Alt+l`, then `h` | Show the current function's parameters |
 | `Ctrl-j` / `Ctrl-k` in Insert mode | Move through completion suggestions |
 | `Ctrl-y` in Insert mode | Accept the selected completion |
 | `Ctrl-x Ctrl-o` in Insert mode | Request LSP completion |
@@ -113,6 +120,11 @@ for Arabic-script glyphs.
 
 `Alt+Shift+v` is reserved by st for clipboard paste; use `Alt+Shift+s` to
 split Neovim's terminal panel instead.
+
+`Alt+Shift+r` or `:ConfigReload` reloads `init.vim` and the LSP module, then
+reapplies LSP mappings to buffers that are already open. It preserves live
+terminal sessions. Changes to the stateful terminal manager in `larbs.lua`
+still need a Neovim restart.
 
 ## Terminal sessions
 
@@ -180,6 +192,7 @@ with `;` are command-line abbreviations used after `:`, for example
 | Normal | `Alt+c` | Save and run `compiler` |
 | Normal | `Alt+v` | Open the Vimwiki index |
 | Normal and Insert | `Ctrl-S` | Save the current buffer |
+| Normal | `Alt+Shift+r` | Reload the Neovim config and reapply LSP mappings |
 | Normal | `K` | Show documentation for the symbol under the cursor |
 | Normal | `gd` / `gr` | Go to definition / find references through LSP |
 | Normal | `Q` | Format the current paragraph with `gq` |
@@ -214,6 +227,7 @@ with `;` are command-line abbreviations used after `:`, for example
 | Normal | `Alt+l`, then `r` | Rename the symbol under the cursor |
 | Normal | `Alt+l`, then `a` | Show available code actions |
 | Normal | `Alt+l`, then `d` | Show the diagnostic under the cursor |
+| Normal and Insert | `Alt+l`, then `h` | Show function signature help |
 | Insert | `Ctrl-j` / `Ctrl-k` | Move through completion suggestions |
 | Insert | `Ctrl-y` | Accept the selected completion |
 | Insert | `Ctrl-x Ctrl-o` | Request LSP completion |

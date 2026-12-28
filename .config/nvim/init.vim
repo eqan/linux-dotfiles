@@ -5,7 +5,10 @@ if ! filereadable(system('echo -n "${XDG_CONFIG_HOME:-$HOME/.config}/nvim/autolo
 	echo "Downloading junegunn/vim-plug to manage plugins..."
 	silent !mkdir -p ${XDG_CONFIG_HOME:-$HOME/.config}/nvim/autoload/
 	silent !curl "https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim" > ${XDG_CONFIG_HOME:-$HOME/.config}/nvim/autoload/plug.vim
+	augroup larbs_plug_bootstrap
+		autocmd!
 	autocmd VimEnter * PlugInstall --sync
+	augroup END
 endif
 
 map <M-,> :keepp /<++><CR>ca<
@@ -105,6 +108,9 @@ augroup larbs_mail_urdu
 augroup END
 " Enable autocompletion:
 	set wildmode=longest,list,full
+
+augroup larbs_nvim_config_events
+	autocmd!
 " Disables automatic commenting on newline:
 	autocmd FileType * setlocal formatoptions-=c formatoptions-=r formatoptions-=o
 " Perform dot commands over visual blocks:
@@ -171,6 +177,7 @@ augroup END
 	autocmd BufWritePost Xresources,Xdefaults,xresources,xdefaults !xrdb %
 " Recompile dwmblocks on config edit.
 	autocmd BufWritePost ~/.local/src/dwmblocks/config.h !cd ~/.local/src/dwmblocks/; sudo make install && { killall -q dwmblocks;setsid -f dwmblocks }
+	augroup END
 
 " Turns off highlighting on the bits of code that are changed, so the line that is changed is highlighted but the actual text that has changed stands out on the line and is readable.
 if &diff
@@ -195,6 +202,20 @@ function! ToggleHiddenAll()
     endif
 endfunction
 nnoremap <M-h> :call ToggleHiddenAll()<CR>
+
+function! ReloadNeovimConfig() abort
+	let l:config = stdpath('config') . '/init.vim'
+	if empty(l:config) || !filereadable(l:config)
+		echoerr "Neovim config file not found"
+		return
+	endif
+	" Reload this stateless config module while retaining live terminal jobs.
+	lua package.loaded["larbs.lsp"] = nil
+	execute "source " . fnameescape(l:config)
+	echo "Neovim config reloaded"
+endfunction
+command! ConfigReload call ReloadNeovimConfig()
+nnoremap <silent> <M-S-r> :ConfigReload<CR>
 
 " Native terminal panel, lf sidebar, Git review, and built-in LSP setup.
 lua require('larbs').setup()

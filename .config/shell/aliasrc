@@ -54,6 +54,8 @@ alias \
 	sdn="shutdown -h now" \
 	e='$EDITOR' \
 	v='$EDITOR' \
+	asak='"$HOME/.local/bin/audiorec"' \
+	audiorec='"$HOME/.local/bin/audiorec"' \
 	p="pacman" \
 	xi="sudo xbps-install" \
 	xr="sudo xbps-remove -R" \

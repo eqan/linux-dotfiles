@@ -26,6 +26,7 @@ synthetic demo content. See the [screenshot notes](docs/screenshots/README.md).
 - **Minimal X11 desktop:** dwm, st, dmenu, dwmblocks, keyboard-driven workspaces, and a theme-matched status bar.
 - **Glide Browser:** Firefox-based, vim-native navigation with theme-aware tabs, native downloads, extension controls, and lightweight custom workflows.
 - **Neovim development:** file navigation, fuzzy finding, on-demand language servers, agent terminals, Git review, and document previews.
+- **Torrent search:** Torlink in the terminal, patched to add TorrentGalaxy and a Books tab with Library Genesis, and to leave seeding off.
 - **Native utilities:** clipboard history, `lf` file management and previews, terminal email, and system helpers.
 - **Arch and Artix support:** bootstrap for the X210Ai with systemd or OpenRC, plus update and recovery tools.
 

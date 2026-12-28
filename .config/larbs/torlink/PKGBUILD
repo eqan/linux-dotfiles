@@ -1,0 +1,96 @@
+# Based on the AUR torlink PKGBUILD. Local source patches add TorrentGalaxy
+# search and a Books tab with LibGen, and disable automatic seeding.
+_upstream_author=baairon
+pkgname=torlink
+# Sorts above every AUR version, so `yay -Syu` never replaces the patched build.
+epoch=1
+pkgver=1.13.0
+pkgrel=6
+pkgdesc="A sleek, zero-setup torrent finder and downloader that lives right in your terminal"
+arch=('x86_64')
+url="https://github.com/${_upstream_author}/${pkgname}"
+license=('MIT')
+
+_npmname=torlnk
+_npmver=${pkgver}
+provides=("${_npmname}")
+makedepends=('npm' 'jq')
+depends=('nodejs' 'webtorrent-cli')
+
+options=(!strip emptydirs staticlibs zipman)
+noextract=("${pkgname}-${pkgver}.tgz")
+_srcdir="${pkgname}-${pkgver}"
+
+source=(
+	"${pkgname}-${pkgver}.tgz::https://registry.npmjs.org/${_npmname}/-/${_npmname}-${_npmver}.tgz"
+	"${pkgname}-${pkgver}-src.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
+	'torrentgalaxy.patch'
+	'no-auto-seed.patch'
+	'books.patch'
+)
+b2sums=(
+	'8fc240e1797fd5a34ae34b5728f2a8323550be36194630712bdc82d02f7206c8f08a90694f4ff7f140d7b094951d5e76cbbba765e1dabc87cf3de40411e4bfec'
+	'2098bd2e99454f3195fba794ebce1d5241232a90a8d8c1097323553b9550b96e25a75b72ece68f522f226535d0419cca9e238933ab4263621875474b06ee0154'
+	'99fc21f3405c48527013e0f8a25ca4752ac8b1e7671afee41d9bf64b33b0606a3988d55850d71e2ca69f9164c870b276f42bfb076e84da78b15ac6e306899664'
+	'811e4b58c9f304bb30f795be4cc5188df890e4ce57a5b2bea442826a23356de3298e4f3188d435af748486977cd8cb60038112a2e16b646130922e80e4aa466b'
+	'fa869b9b8c16d0bb314ca5cc83e39a342662a45da2cac7f3eae01b6989356d85eae5018cb6d39aa9fcb4513416cbc55251af0b2e683be292486fa9098681dbe9'
+)
+
+prepare() {
+	cd "${srcdir}/${_srcdir}"
+	patch -Np1 -i "${srcdir}/torrentgalaxy.patch"
+	patch -Np1 -i "${srcdir}/no-auto-seed.patch"
+	patch -Np1 -i "${srcdir}/books.patch"
+}
+
+build() {
+	cd "${srcdir}/${_srcdir}"
+	npm ci --ignore-scripts --no-audit --no-fund --cache "${srcdir}/npm-cache"
+	npm run build
+}
+
+package() {
+	msg2 'Install using npm'
+	npm install -g --ignore-scripts \
+		--cache "${srcdir}/npm-cache" \
+		--prefix "${pkgdir}/usr" \
+		"${srcdir}/${pkgname}-${pkgver}.tgz"
+
+	# Same release as the npm package, rebuilt with the local patches.
+	local moddir="${pkgdir}/usr/lib/node_modules/${_npmname}"
+	rm -rf "${moddir}/dist"
+	cp -r "${srcdir}/${_srcdir}/dist" "${moddir}/dist"
+	install -m644 "${srcdir}/${_srcdir}/README.md" "${moddir}/README.md"
+
+	msg2 'Fix ownership of all files'
+	find "${pkgdir}/usr" -type d -exec chmod 755 {} +
+	chown -R root:root "${pkgdir}"
+
+	msg2 "Remove references to ${pkgdir}"
+	find "${pkgdir}" -name package.json -print0 | xargs -r -0 sed -i '/_where/d'
+
+	local tmppackage="$(mktemp)"
+	local pkgjson="${pkgdir}/usr/lib/node_modules/${_npmname}/package.json"
+	jq '.|=with_entries(select(.key|test("_.+")|not))' "${pkgjson}" > "${tmppackage}"
+	mv "${tmppackage}" "${pkgjson}"
+	chmod 644 "${pkgjson}"
+
+	find "${pkgdir}" -type f -name package.json | while read -r pkgjson; do
+		local tmppackage="$(mktemp)"
+		jq 'del(.man)' "${pkgjson}" > "${tmppackage}"
+		mv "${tmppackage}" "${pkgjson}"
+		chmod 644 "${pkgjson}"
+	done
+
+	rm -rf "${pkgdir}/usr/lib/node_modules/torlnk/node_modules/node-datachannel/"
+	ln -sf '/usr/lib/webtorrent-cli/node_modules/node-datachannel/' \
+		"${pkgdir}/usr/lib/node_modules/torlnk/node_modules/node-datachannel"
+
+	install -dm755 "${pkgdir}/usr/share/doc/${pkgname}/"
+	ln -sf "/usr/lib/node_modules/${_npmname}/README.md" \
+		"${pkgdir}/usr/share/doc/${pkgname}/README.md"
+
+	install -dm755 "${pkgdir}/usr/share/licenses/${pkgname}/"
+	ln -sf "/usr/lib/node_modules/${_npmname}/LICENSE" \
+		"${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

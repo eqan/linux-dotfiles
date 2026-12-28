@@ -1,0 +1,286 @@
+diff --git a/README.md b/README.md
+index bfb616b..40ac786 100644
+--- a/README.md
++++ b/README.md
+@@ -44,12 +44,12 @@ A short, hand-picked list of trusted sources:
+ 
+ | Category | Sources |
+ | --- | --- |
+-| Games | FitGirl |
+-| Movies | YTS, The Pirate Bay, BitTorrented |
+-| TV | EZTV, The Pirate Bay, BitTorrented |
+-| Anime | Nyaa, SubsPlease |
++| Games | FitGirl, TorrentGalaxy |
++| Movies | YTS, The Pirate Bay, BitTorrented, TorrentGalaxy |
++| TV | EZTV, The Pirate Bay, BitTorrented, TorrentGalaxy |
++| Anime | Nyaa, SubsPlease, TorrentGalaxy |
+ 
+-Games are the only category that can run code, so they come from FitGirl alone, a repacker with a long, trusted track record; everything else is plain video and subtitles. If a source is down, the search carries on without it, and torlink tells you which one is offline.
++Games are the only category that can run code. FitGirl is a repacker with a long, trusted track record; TorrentGalaxy games come from many uploaders, so check who posted what you run. If a source is down, the search carries on without it, and torlink tells you which one is offline.
+ 
+ You can add your own indexers too. Point torlink at any search that answers with a feed, and its results show up beside the built-in sources, tagged with the name you gave it. `torlnk help config` shows how.
+ 
+diff --git a/src/config/indexers.test.ts b/src/config/indexers.test.ts
+index 1169256..7b926b8 100644
+--- a/src/config/indexers.test.ts
++++ b/src/config/indexers.test.ts
+@@ -108,7 +108,7 @@ describe("applyIndexers", () => {
+     expect(SOURCES).toHaveLength(builtIn + 1);
+     expect(getSource("custom:mine").label).toBe("mine");
+     const games = sourcesByGroup().find((g) => g.group === "Games")!.sources;
+-    expect(games.map((s) => s.id)).toEqual(["fitgirl", "custom:mine"]);
++    expect(games.map((s) => s.id)).toEqual(["fitgirl", "tgx-games", "custom:mine"]);
+   });
+ 
+   it("changes nothing when there is no config file", async () => {
+diff --git a/src/sources/registry.ts b/src/sources/registry.ts
+index 6b26ee4..9170196 100644
+--- a/src/sources/registry.ts
++++ b/src/sources/registry.ts
+@@ -4,6 +4,7 @@ import { fitgirl } from "./fitgirl";
+ import { nyaa } from "./nyaa";
+ import { subsplease } from "./subsplease";
+ import { tpbMovies, tpbTv } from "./piratebay";
++import { tgxAnime, tgxGames, tgxMovies, tgxTv } from "./torrentgalaxy";
+ import { yts } from "./yts";
+ import type { Source, SourceGroup, SourceId } from "./types";
+ 
+@@ -16,6 +17,10 @@ const BUILT_IN: readonly Source[] = [
+   nyaa,
+   subsplease,
+   bittorrented,
++  tgxGames,
++  tgxMovies,
++  tgxTv,
++  tgxAnime,
+ ];
+ 
+ // The built-in list, then the indexers the user added in config.json. One array,
+diff --git a/src/sources/torrentgalaxy.test.ts b/src/sources/torrentgalaxy.test.ts
+new file mode 100644
+index 0000000..d712edf
+--- /dev/null
++++ b/src/sources/torrentgalaxy.test.ts
+@@ -0,0 +1,91 @@
++import { describe, it, expect, vi, beforeEach } from "vitest";
++import { tgxAnime, tgxMovies } from "./torrentgalaxy";
++import { fetchResilient } from "../util/net";
++
++vi.mock("../util/net", async (importOriginal) => {
++  const actual = await importOriginal<typeof import("../util/net")>();
++  return { ...actual, fetchResilient: vi.fn() };
++});
++
++const mockFetch = vi.mocked(fetchResilient);
++
++const answer = (body: unknown, status = 200): Response =>
++  ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
++
++const row = {
++  n: "Dune Part Two 2024 1080p",
++  h: "A".repeat(40),
++  s: 4000,
++  se: 12,
++  le: 3,
++  a: 1700000000,
++};
++
++const askedUrl = (): string => String(mockFetch.mock.calls[0]![0]);
++
++beforeEach(() => {
++  mockFetch.mockReset();
++});
++
++describe("torrentgalaxy", () => {
++  it("maps a row to a result with a magnet", async () => {
++    mockFetch.mockResolvedValueOnce(answer({ results: [row] }));
++    const [result] = await tgxMovies.search("dune");
++    expect(result).toMatchObject({
++      infoHash: "a".repeat(40),
++      name: row.n,
++      sizeBytes: 4000,
++      seeders: 12,
++      leechers: 3,
++      added: 1700000000,
++      source: "tgx-movies",
++    });
++    expect(result!.magnet.startsWith(`magnet:?xt=urn:btih:${"a".repeat(40)}`)).toBe(true);
++  });
++
++  it("searches its own category, most seeded first", async () => {
++    mockFetch.mockResolvedValueOnce(answer({ results: [] }));
++    await tgxAnime.search("one piece");
++    expect(askedUrl()).toBe(
++      "https://torrentgalaxy.net/get-posts/keywords:one%20piece:category:Anime:format:json:order:-se/",
++    );
++  });
++
++  it("browses the newest rows on an empty query", async () => {
++    mockFetch.mockResolvedValueOnce(answer({ results: [] }));
++    await tgxMovies.search("  ");
++    expect(askedUrl()).toBe("https://torrentgalaxy.net/get-posts/category:Movies:format:json/");
++  });
++
++  it("never lets a query add a filter of its own", async () => {
++    mockFetch.mockResolvedValueOnce(answer({ results: [] }));
++    await tgxMovies.search("x:category:XXX /?#");
++    expect(askedUrl()).toContain("keywords:x%20category%20XXX%20%2F%3F%23:category:Movies:");
++  });
++
++  it("skips rows without a usable info hash", async () => {
++    mockFetch.mockResolvedValueOnce(answer({ results: [{ ...row, h: null }, { n: "no hash" }, row] }));
++    expect(await tgxMovies.search("dune")).toHaveLength(1);
++  });
++
++  it("drops the loose rows the site adds after its matches", async () => {
++    const other = { ...row, h: "b".repeat(40), n: "Duke of Somewhere" };
++    mockFetch.mockResolvedValueOnce(answer({ results: [row, other] }));
++    expect((await tgxMovies.search("the dune: part two")).map((r) => r.name)).toEqual([row.n]);
++  });
++
++  it("leaves an IMDb id for the site to match", async () => {
++    mockFetch.mockResolvedValueOnce(answer({ results: [row] }));
++    expect(await tgxMovies.search("tt15239678")).toHaveLength(1);
++  });
++
++  it("fails on an HTTP error", async () => {
++    mockFetch.mockResolvedValueOnce(answer({}, 403));
++    await expect(tgxMovies.search("dune")).rejects.toMatchObject({ status: 403 });
++  });
++
++  it("fails when the answer has no results list", async () => {
++    mockFetch.mockResolvedValueOnce(answer({ detail: "nope" }));
++    await expect(tgxMovies.search("dune")).rejects.toThrow("unexpected answer");
++  });
++});
+diff --git a/src/sources/torrentgalaxy.ts b/src/sources/torrentgalaxy.ts
+new file mode 100644
+index 0000000..e49776e
+--- /dev/null
++++ b/src/sources/torrentgalaxy.ts
+@@ -0,0 +1,93 @@
++import { fetchResilient, HttpError, USER_AGENT } from "../util/net";
++import { buildMagnet } from "./magnet";
++import type { SearchOptions, Source, SourceGroup, SourceId, TorrentResult } from "./types";
++
++const BASE = "https://torrentgalaxy.net";
++
++interface TgxItem {
++  n?: string; // name
++  h?: string; // info hash
++  s?: number; // size in bytes
++  se?: number;
++  le?: number;
++  a?: number; // added, unix seconds
++}
++
++// Words a name may leave out or spell another way ("Fast & Furious").
++const FILLER = new Set(["a", "an", "and", "of", "the"]);
++
++const plain = (s: string): string => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
++
++// The site follows its matches with loose "related" rows, which the seeder
++// order would then put on top, so a row has to name every word asked for. An
++// IMDb id (tt1234567) is matched by the site and is in no name.
++function matcher(query: string): (name: string) => boolean {
++  const words = plain(query)
++    .split(/[^\p{L}\p{N}]+/u)
++    .filter((w) => w && !FILLER.has(w) && !/^tt\d{5,}$/.test(w));
++  return (name) => {
++    const n = plain(name);
++    return words.every((w) => n.includes(w));
++  };
++}
++
++// The site's filters are path segments split on ":", and it splits an encoded
++// %3A too, so a colon in a title ("Dune: Part Two") has to be dropped.
++function searchUrl(query: string, category: SourceGroup): string {
++  const q = query.replace(/[:\s]+/g, " ").trim();
++  if (!q) return `${BASE}/get-posts/category:${category}:format:json/`;
++  return `${BASE}/get-posts/keywords:${encodeURIComponent(q)}:category:${category}:format:json:order:-se/`;
++}
++
++function toResult(it: TgxItem, source: SourceId): TorrentResult | null {
++  const infoHash = (it.h ?? "").toLowerCase();
++  if (!/^[0-9a-f]{40}$/.test(infoHash)) return null;
++  const name = it.n || "Unknown";
++  return {
++    infoHash,
++    name,
++    sizeBytes: Number(it.s) || 0,
++    seeders: Number(it.se) || 0,
++    leechers: Number(it.le) || 0,
++    source,
++    magnet: buildMagnet(infoHash, name),
++    added: Number(it.a) || undefined,
++  };
++}
++
++async function search(
++  query: string,
++  category: SourceGroup,
++  source: SourceId,
++  opts: SearchOptions,
++): Promise<TorrentResult[]> {
++  const res = await fetchResilient(searchUrl(query, category), {
++    headers: { "User-Agent": USER_AGENT },
++    signal: opts.signal,
++    retries: 1,
++  });
++  if (!res.ok) throw new HttpError(res.status, `TorrentGalaxy returned ${res.status}`);
++  const json = (await res.json()) as { results?: TgxItem[] };
++  // An answer with no results list is a changed API, not an empty search.
++  if (!Array.isArray(json.results)) throw new Error("TorrentGalaxy sent an unexpected answer");
++  const wanted = matcher(query);
++  return json.results.flatMap((it) => (wanted(it.n ?? "") ? (toResult(it, source) ?? []) : []));
++}
++
++// One source per tab, so each row lands under its own category and each
++// category gets a full page of its own.
++function tgx(id: SourceId, category: SourceGroup): Source {
++  return {
++    id,
++    label: "TorrentGalaxy",
++    groups: [category],
++    homepage: BASE,
++    reportsHealth: true,
++    search: (query, opts = {}) => search(query, category, id, opts),
++  };
++}
++
++export const tgxGames = tgx("tgx-games", "Games");
++export const tgxMovies = tgx("tgx-movies", "Movies");
++export const tgxTv = tgx("tgx-tv", "TV");
++export const tgxAnime = tgx("tgx-anime", "Anime");
+diff --git a/src/sources/types.ts b/src/sources/types.ts
+index 8dd985e..949cdb3 100644
+--- a/src/sources/types.ts
++++ b/src/sources/types.ts
+@@ -6,7 +6,11 @@ export type BuiltInSourceId =
+   | "subsplease"
+   | "tpb-movies"
+   | "tpb-tv"
+-  | "bittorrented";
++  | "bittorrented"
++  | "tgx-games"
++  | "tgx-movies"
++  | "tgx-tv"
++  | "tgx-anime";
+ 
+ // An indexer the user added in config.json is a source with an id of its own,
+ // built from the name they gave it (see config/indexers.ts), so an id is a
+diff --git a/src/ui/theme.ts b/src/ui/theme.ts
+index 7a4f7e1..0020b8a 100644
+--- a/src/ui/theme.ts
++++ b/src/ui/theme.ts
+@@ -37,6 +37,10 @@ const SOURCE_STYLE: Record<BuiltInSourceId, { tag: string; color: string }> = {
+   "tpb-movies": { tag: "TPB", color: "#5fd0c5" },
+   "tpb-tv": { tag: "TPB", color: "#5fd0c5" },
+   bittorrented: { tag: "BT", color: "#7db8f0" },
++  "tgx-games": { tag: "TGX", color: "#e8a0bf" },
++  "tgx-movies": { tag: "TGX", color: "#e8a0bf" },
++  "tgx-tv": { tag: "TGX", color: "#e8a0bf" },
++  "tgx-anime": { tag: "TGX", color: "#e8a0bf" },
+ };
+ 
+ // Tolerant lookup: a source id may be absent (a pasted magnet / bare infohash) or

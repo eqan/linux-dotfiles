@@ -79,6 +79,8 @@ const zenPrefs = {
   "browser.newtabpage.activity-stream.feeds.section.topstories": false,
   "browser.newtabpage.activity-stream.showSponsored": false,
   "browser.newtabpage.activity-stream.showSponsoredCheckboxes": false,
+  // Keep the native Downloads toolbar button visible when no downloads are active.
+  "browser.download.autohideButton": false,
   "browser.download.manager.addToRecentDocs": false,
   "browser.nova.enabled": false,
   "sidebar.revamp": true,
@@ -158,7 +160,7 @@ void (async () => {
   const updated = start >= 0 && end >= start
     ? `${current.slice(0, start)}${newTabStyles}${current.slice(end + newTabStylesEnd.length)}`
     : `${current.trimEnd()}${current ? "\n\n" : ""}${newTabStyles}\n`;
-  await glide.fs.write(newTabStylesPath, updated);
+  if (updated !== current) await glide.fs.write(newTabStylesPath, updated);
 })().catch((error) => console.error("Could not hide the new-tab customize button", error));
 
 // Keep the vertical tab rail visible in its narrow, collapsed state. The
@@ -195,6 +197,11 @@ const scrollCurrentSurface = async (
         "[role='dialog'], [aria-modal='true'], dialog[open], .artdeco-modal",
       )).filter(isVisible);
       const dialog = dialogs[dialogs.length - 1];
+      const page = window as typeof window & {
+        __larbsDialogScrollTargets?: WeakMap<HTMLElement, HTMLElement>;
+      };
+      const dialogScrollTargets = page.__larbsDialogScrollTargets
+        ??= new WeakMap<HTMLElement, HTMLElement>();
       const active = document.activeElement instanceof HTMLElement
         ? document.activeElement
         : document.body;
@@ -213,12 +220,29 @@ const scrollCurrentSurface = async (
         ? nearestScrollable(active, dialog)
         : null;
       if (dialog && !target) {
-        const candidates = [dialog, ...Array.from(dialog.querySelectorAll<HTMLElement>("*"))]
-          .filter((element) => isVisible(element) && isScrollable(element));
-        target = candidates.sort(
-          (left, right) => (right.scrollHeight - right.clientHeight)
-            - (left.scrollHeight - left.clientHeight),
-        )[0] ?? null;
+        const cached = dialogScrollTargets.get(dialog);
+        if (
+          cached?.isConnected
+          && dialog.contains(cached)
+          && isVisible(cached)
+          && isScrollable(cached)
+        ) {
+          target = cached;
+        } else {
+          let largestScrollRange = 0;
+          for (const element of [
+            dialog,
+            ...Array.from(dialog.querySelectorAll<HTMLElement>("*")),
+          ]) {
+            if (!isVisible(element) || !isScrollable(element)) continue;
+            const scrollRange = element.scrollHeight - element.clientHeight;
+            if (scrollRange > largestScrollRange) {
+              target = element;
+              largestScrollRange = scrollRange;
+            }
+          }
+          if (target) dialogScrollTargets.set(dialog, target);
+        }
       }
       target ??= nearestScrollable(active);
       target ??= document.scrollingElement as HTMLElement | null;
@@ -285,7 +309,13 @@ const extensionsPanelIsOpen = () => {
   return panel !== null && !panel.hasAttribute("hidden");
 };
 
-window.addEventListener("keydown", (event) => {
+const extensionsPanelNavigationState = glide.g as typeof glide.g & {
+  larbsExtensionsPanelNavigationDetach?: () => void;
+};
+extensionsPanelNavigationState.larbsExtensionsPanelNavigationDetach?.();
+const navigateExtensionsPanelWithVim: EventListener = (rawEvent) => {
+  if (!(rawEvent instanceof KeyboardEvent)) return;
+  const event = rawEvent;
   if (!extensionsPanelIsOpen() || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key !== "j" && event.key !== "k") return;
 
@@ -294,7 +324,11 @@ window.addEventListener("keydown", (event) => {
   void glide.keys.send(event.key === "j" ? "<ArrowDown>" : "<ArrowUp>", {
     skip_mappings: true,
   });
-}, true);
+};
+window.addEventListener("keydown", navigateExtensionsPanelWithVim, true);
+extensionsPanelNavigationState.larbsExtensionsPanelNavigationDetach = () => {
+  window.removeEventListener("keydown", navigateExtensionsPanelWithVim, true);
+};
 
 const moveExtensionsWithVim = async (direction: "up" | "down") => {
   if (!extensionsPanelIsOpen()) return false;
@@ -432,20 +466,28 @@ const installTemporalFocusListener = (tabId: number) => {
   }, { tab_id: tabId });
 };
 
-const installTemporalFocusListeners = async () => {
-  const tabs = await browser.tabs.query({ currentWindow: true });
-  for (const tab of tabs) {
-    if (tab.id !== undefined && /^https?:/.test(tab.url ?? "")) {
-      installTemporalFocusListener(tab.id);
-    }
-  }
+const installTemporalFocusListenerForActiveTab = async () => {
+  const tab = await glide.tabs.active();
+  if (/^https?:/.test(tab.url ?? "")) installTemporalFocusListener(tab.id);
 };
 
 glide.autocmds.create("UrlEnter", /.*/, ({ tab_id, url }) => {
   if (/^https?:/.test(url)) installTemporalFocusListener(tab_id);
 });
-void installTemporalFocusListeners();
-browser.tabs.onRemoved.addListener((tabId) => temporalFocusMessengers.delete(tabId));
+const temporalFocusRuntime = glide.g as typeof glide.g & {
+  larbsTemporalFocusDetach?: () => void;
+};
+glide.autocmds.create("ConfigLoaded", () => {
+  temporalFocusRuntime.larbsTemporalFocusDetach?.();
+  const onTabRemoved = (tabId: number) => temporalFocusMessengers.delete(tabId);
+  browser.tabs.onRemoved.addListener(onTabRemoved);
+  temporalFocusRuntime.larbsTemporalFocusDetach = () => {
+    browser.tabs.onRemoved.removeListener(onTabRemoved);
+  };
+  void installTemporalFocusListenerForActiveTab().catch((error) => {
+    console.debug("Could not install the active tab's temporal-field listener", error);
+  });
+});
 
 glide.autocmds.create("ModeChanged", "insert:normal", () => {
   void temporalFieldIsFocused().then((focused) => {
@@ -812,7 +854,61 @@ const escapeModes: GlideMode[] = [
   "ignore",
   "op-pending",
 ];
+type PopupElement = Element & {
+  state?: string;
+  hidePopup?: () => void;
+  focus?: () => void;
+};
+const popupIsOpen = (panel: PopupElement | null) => Boolean(
+  panel && (
+    panel.hasAttribute("panelopen")
+    || panel.getAttribute("open") === "true"
+    || panel.getAttribute("state") === "open"
+    || panel.state === "open"
+    || (
+      panel.isConnected
+      && !panel.hasAttribute("hidden")
+      && getComputedStyle(panel).visibility !== "hidden"
+      && panel.getClientRects().length > 0
+    )
+  ),
+);
+const toolbarPopupEscapeState = glide.g as typeof glide.g & {
+  larbsToolbarPopupEscapeDetach?: () => void;
+};
+toolbarPopupEscapeState.larbsToolbarPopupEscapeDetach?.();
+const closeToolbarPopupOnEscape = (event: KeyboardEvent) => {
+  if (event.key !== "Escape") return;
+  for (const [id, buttonId] of [
+    ["unified-extensions-panel", "unified-extensions-button"],
+    ["downloadsPanel", "downloads-button"],
+  ]) {
+    const panel = document.getElementById(id) as PopupElement | null;
+    if (!panel || !popupIsOpen(panel)) continue;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const button = document.getElementById(buttonId) as HTMLElement | null;
+    if (button) button.click();
+    else panel.hidePopup?.();
+    return;
+  }
+};
+window.addEventListener("keydown", closeToolbarPopupOnEscape, true);
+toolbarPopupEscapeState.larbsToolbarPopupEscapeDetach = () => {
+  window.removeEventListener("keydown", closeToolbarPopupOnEscape, true);
+};
 glide.keymaps.set(escapeModes, "<Esc>", async () => {
+  for (const [panelId, buttonId] of [
+    ["unified-extensions-panel", "unified-extensions-button"],
+    ["downloadsPanel", "downloads-button"],
+  ]) {
+    const panel = document.getElementById(panelId) as PopupElement | null;
+    if (!panel || !popupIsOpen(panel)) continue;
+    const button = document.getElementById(buttonId) as HTMLElement | null;
+    if (button) button.click();
+    else panel.hidePopup?.();
+    return;
+  }
   if (glide.commandline.is_active()) {
     await glide.commandline.close();
     return;
@@ -861,9 +957,12 @@ const oldDownloadState = glide.g as typeof glide.g & {
   larbsDownloadFailure?: { detachListeners?: () => void };
   glideDownloadsVisibilityObserver?: MutationObserver;
 };
-oldDownloadState.larbsDownloadFailure?.detachListeners?.();
+const previousDownloadFailure = oldDownloadState.larbsDownloadFailure;
 delete oldDownloadState.larbsDownloadFailure;
 oldDownloadState.glideDownloadsVisibilityObserver?.disconnect();
+glide.autocmds.create("ConfigLoaded", () => {
+  previousDownloadFailure?.detachListeners?.();
+});
 downloadsButton?.removeAttribute("hidden");
 downloadsButton?.removeAttribute("collapsed");
 downloadsButton?.setAttribute("tooltiptext", "Downloads");
@@ -1070,20 +1169,91 @@ glide.keymaps.set("normal", "T", async () => {
 glide.keymaps.set(switchModes, "<A-s>", async () => {
   await browser.tabs.create({ active: true, url: "about:preferences" });
 }, { description: "Open browser settings" });
-glide.keymaps.set(switchModes, "<A-e>", async () => {
+
+const waitForPopupShown = (panelId: string, timeoutMs = 4000) => {
+  const panel = document.getElementById(panelId) as PopupElement | null;
+  if (popupIsOpen(panel)) return Promise.resolve(false);
+
+  return new Promise<boolean>((resolve) => {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let observer: MutationObserver | undefined;
+    const cleanup = () => {
+      if (timeout !== undefined) clearTimeout(timeout);
+      observer?.disconnect();
+      document.removeEventListener("popupshown", onPopupShown, true);
+    };
+    const checkOpen = () => {
+      const currentPanel = document.getElementById(panelId) as PopupElement | null;
+      if (!popupIsOpen(currentPanel)) return;
+      cleanup();
+      resolve(true);
+    };
+    const onPopupShown = () => {
+      checkOpen();
+    };
+    document.addEventListener("popupshown", onPopupShown, true);
+    observer = new MutationObserver(checkOpen);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["hidden", "open", "panelopen", "state"],
+      childList: true,
+      subtree: true,
+    });
+    checkOpen();
+    const checkFrame = () => {
+      if (popupIsOpen(document.getElementById(panelId) as PopupElement | null)) {
+        checkOpen();
+        return;
+      }
+      if (timeout !== undefined) requestAnimationFrame(checkFrame);
+    };
+    requestAnimationFrame(checkFrame);
+    timeout = setTimeout(() => {
+      cleanup();
+      resolve(false);
+    }, timeoutMs);
+  });
+};
+
+const focusToolbarPopup = (panelId: string) => {
+  const panel = document.getElementById(panelId) as PopupElement | null;
+  if (!panel) return;
+
+  const onPanelEscape: EventListener = (event) => {
+    if (!(event instanceof KeyboardEvent) || event.key !== "Escape" || !panel.hidePopup) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    panel.hidePopup();
+  };
+  panel.addEventListener("keydown", onPanelEscape, true);
+  panel.addEventListener("popuphidden", () => {
+    panel.removeEventListener("keydown", onPanelEscape, true);
+  }, { once: true });
+
+  const focusTarget = panel.querySelector<HTMLElement>(
+    ".unified-extensions-item-menu-button, #downloadsListBox, #downloadsHistory, button:not([disabled]), [tabindex]:not([tabindex='-1'])",
+  );
+  (focusTarget ?? panel).focus?.();
+};
+
+const showToolbarPopupWithHint = async (buttonId: string, panelId: string) => {
+  const popupShown = waitForPopupShown(panelId);
   glide.hints.show({
     location: "browser-ui",
-    selector: "#unified-extensions-button",
-    auto_activate: true,
+    selector: `#${buttonId}`,
+    auto_activate: "always",
   });
-  // Firefox deliberately opens this popup without autofocus. Move keyboard
-  // focus from the toolbar into its first extension row after it has opened.
-  await new Promise<void>((resolve) => setTimeout(resolve, 200));
-  await glide.keys.send("<Tab>", { skip_mappings: true });
-  unifiedExtensionsButton?.setAttribute("data-glide-keyboard-highlight", "true");
-  setTimeout(() => {
-    unifiedExtensionsButton?.removeAttribute("data-glide-keyboard-highlight");
-  }, 1200);
+  const opened = await popupShown;
+  if (!opened) return;
+
+  focusToolbarPopup(panelId);
+  const button = document.getElementById(buttonId);
+  button?.setAttribute("data-glide-keyboard-highlight", "true");
+  setTimeout(() => button?.removeAttribute("data-glide-keyboard-highlight"), 1200);
+};
+
+glide.keymaps.set(switchModes, "<A-e>", async () => {
+  await showToolbarPopupWithHint("unified-extensions-button", "unified-extensions-panel");
 }, { description: "Open attached Extensions panel" });
 glide.keymaps.set(switchModes, "<A-S-e>", toggleExtensionPicker, {
   description: "Toggle the text-based extension picker",
@@ -1109,21 +1279,175 @@ glide.keymaps.set(switchModes, "<A-S-d>", async () => {
   await browser.tabs.create({ active: true, url: "about:downloads" });
 }, { description: "Open Downloads page" });
 glide.keymaps.set(switchModes, "<A-d>", async () => {
-  glide.hints.show({
-    location: "browser-ui",
-    selector: "#downloads-button",
-    auto_activate: true,
-  });
-  await new Promise<void>((resolve) => setTimeout(resolve, 200));
-  await glide.keys.send("<Tab>", { skip_mappings: true });
-  downloadsButton?.setAttribute("data-glide-keyboard-highlight", "true");
-  setTimeout(() => {
-    downloadsButton?.removeAttribute("data-glide-keyboard-highlight");
-  }, 1200);
+  await showToolbarPopupWithHint("downloads-button", "downloadsPanel");
 }, { description: "Open Downloads popup" });
 glide.keymaps.set(switchModes, "<A-c>", "config_edit", {
   description: "Edit Glide config",
 });
+
+const markSplitViewPaneFocus = (
+  splitView: NonNullable<ReturnType<typeof glide.unstable.split_views.get>>,
+  focusedTabId: number,
+) => {
+  const wrapper = Array.from(
+    document.querySelectorAll("tab-split-view-wrapper"),
+  ).find((candidate) =>
+    candidate.getAttribute("splitViewId") === String(splitView.id)
+  );
+  if (!wrapper) return;
+
+  document.querySelectorAll("tab-split-view-wrapper[data-glide-focus-tracked]")
+    .forEach((candidate) => {
+      if (candidate === wrapper) return;
+      candidate.removeAttribute("data-glide-focus-tracked");
+      candidate.querySelectorAll("[data-glide-pane-focused]").forEach((tab) => {
+        tab.removeAttribute("data-glide-pane-focused");
+      });
+    });
+
+  const paneTabs = Array.from(wrapper.querySelectorAll(".tabbrowser-tab"));
+  splitView.tabs.forEach((tab, index) => {
+    paneTabs[index]?.toggleAttribute(
+      "data-glide-pane-focused",
+      tab.id === focusedTabId,
+    );
+  });
+  wrapper.setAttribute("data-glide-focus-tracked", "true");
+};
+
+const clearTrackedSplitViewFocus = (except?: Element) => {
+  document.querySelectorAll("tab-split-view-wrapper[data-glide-focus-tracked]")
+    .forEach((candidate) => {
+      if (candidate === except) return;
+      candidate.removeAttribute("data-glide-focus-tracked");
+      candidate.querySelectorAll("[data-glide-pane-focused]").forEach((tab) => {
+        tab.removeAttribute("data-glide-pane-focused");
+      });
+    });
+};
+
+const splitTabSelectState = glide.g as typeof glide.g & {
+  larbsSplitTabSelectDetach?: () => void;
+  larbsSplitTabActivatedDetach?: () => void;
+};
+splitTabSelectState.larbsSplitTabSelectDetach?.();
+const splitTabSelectHandler: EventListener = (event) => {
+  const selectedPane = event.target;
+  if (!(selectedPane instanceof Element)) return;
+  const wrapper = selectedPane.closest("tab-split-view-wrapper");
+
+  // The custom blue outline marks the focused pane only while its split group
+  // is active. Clear it when selection moves to a regular tab (or another
+  // split group), so the browser's normal selected-tab highlight can take over.
+  clearTrackedSplitViewFocus(wrapper ?? undefined);
+  if (!wrapper) return;
+
+  const paneTabs = Array.from(wrapper.querySelectorAll(".tabbrowser-tab"));
+  if (!paneTabs.includes(selectedPane)) return;
+  paneTabs.forEach((tab) => {
+    tab.toggleAttribute("data-glide-pane-focused", tab === selectedPane);
+  });
+  wrapper.setAttribute("data-glide-focus-tracked", "true");
+};
+const splitTabActivatedHandler = (activeInfo: { tabId: number }) => {
+  const splitView = glide.unstable.split_views.get(activeInfo.tabId);
+  if (!splitView) {
+    clearTrackedSplitViewFocus();
+    return;
+  }
+  requestAnimationFrame(() => {
+    const currentSplitView = glide.unstable.split_views.get(activeInfo.tabId);
+    if (currentSplitView) {
+      markSplitViewPaneFocus(currentSplitView, activeInfo.tabId);
+    }
+  });
+};
+
+glide.autocmds.create("ConfigLoaded", () => {
+  splitTabSelectState.larbsSplitTabSelectDetach?.();
+  splitTabSelectState.larbsSplitTabActivatedDetach?.();
+  const splitTabstrip = document.getElementById("tabbrowser-tabs");
+  splitTabstrip?.addEventListener("TabSelect", splitTabSelectHandler, true);
+  splitTabSelectState.larbsSplitTabSelectDetach = () => {
+    splitTabstrip?.removeEventListener("TabSelect", splitTabSelectHandler, true);
+  };
+  browser.tabs.onActivated.addListener(splitTabActivatedHandler);
+  splitTabSelectState.larbsSplitTabActivatedDetach = () => {
+    browser.tabs.onActivated.removeListener(splitTabActivatedHandler);
+  };
+  void glide.tabs.active().then((tab) => {
+    const splitView = glide.unstable.split_views.get(tab.id);
+    if (splitView) markSplitViewPaneFocus(splitView, tab.id);
+  }).catch((error) => console.debug("Could not mark the active split pane", error));
+});
+
+const splitCurrentPage = async () => {
+  const tab = await glide.tabs.active();
+  if (tab.pinned) {
+    throw new Error("Unpin this tab before creating a split view");
+  }
+  if (glide.unstable.split_views.has_split_view(tab.id)) return;
+
+  const duplicate = await browser.tabs.duplicate(tab.id, { active: true });
+  if (duplicate.id === undefined) {
+    throw new Error("Glide could not identify the duplicated tab");
+  }
+
+  try {
+    glide.unstable.split_views.create([tab.id, duplicate.id]);
+    const splitView = glide.unstable.split_views.get(duplicate.id);
+    if (splitView) markSplitViewPaneFocus(splitView, duplicate.id);
+  } catch (error) {
+    await browser.tabs.remove(duplicate.id).catch((cleanupError) => {
+      console.warn("Could not remove the unused duplicate tab", cleanupError);
+    });
+    throw error;
+  }
+};
+
+const splitWithExistingTab = async () => {
+  const active = await glide.tabs.active();
+  if (active.pinned) {
+    throw new Error("Unpin this tab before creating a split view");
+  }
+  if (glide.unstable.split_views.has_split_view(active.id)) {
+    throw new Error("Unsplit this page before choosing another tab");
+  }
+
+  const tabs = await browser.tabs.query({ currentWindow: true });
+  const candidates = tabs.filter((tab) =>
+    tab.id !== undefined
+    && tab.id !== active.id
+    && !tab.pinned
+    && !glide.unstable.split_views.has_split_view(tab.id)
+  );
+  const options = candidates.length
+    ? candidates.map((tab) => ({
+      label: tab.title || tab.url || "Untitled tab",
+      description: tab.url,
+      execute: () => {
+        const splitView = glide.unstable.split_views.create([active.id, tab.id!]);
+        markSplitViewPaneFocus(splitView, active.id);
+      },
+    }))
+    : [{
+      label: "No other eligible tabs",
+      description: "Open or unpin another tab first",
+      execute: () => {},
+    }];
+
+  await glide.commandline.show({
+    title: "Split current page with another tab",
+    options,
+  });
+};
+
+const unsplitCurrentPage = async () => {
+  const tab = await glide.tabs.active();
+  if (glide.unstable.split_views.has_split_view(tab.id)) {
+    glide.unstable.split_views.separate(tab.id);
+  }
+};
 
 const closeCurrentTab = async () => {
   const tab = await glide.tabs.active();
@@ -1186,6 +1510,15 @@ const closeCurrentTab = async () => {
 glide.keymaps.set("normal", "x", closeCurrentTab, {
   description: "Close tab or unload pinned tab",
 });
+glide.keymaps.set("normal", "<leader>v", splitCurrentPage, {
+  description: "Split current page side by side",
+});
+glide.keymaps.set("normal", "<leader>V", splitWithExistingTab, {
+  description: "Split current page with another open tab",
+});
+glide.keymaps.set("normal", "<leader>u", unsplitCurrentPage, {
+  description: "Unsplit the current page",
+});
 // Keep Ctrl+W's close-tab behavior consistent across page modes, while leaving
 // command-line word editing unchanged.
 glide.keymaps.set(["normal", "insert", "visual"], "<C-w>", closeCurrentTab, {
@@ -1201,6 +1534,17 @@ glide.keymaps.set("normal", "K", "tab_prev", {
   description: "Previous tab",
 });
 const moveSuggestionOrSwitchTab = async (direction: "up" | "down") => {
+  const activeTab = await glide.tabs.active();
+  const splitView = glide.unstable.split_views.get(activeTab.id);
+  if (splitView) {
+    const otherPane = splitView.tabs.find((tab) => tab.id !== activeTab.id);
+    if (otherPane?.id !== undefined) {
+      await browser.tabs.update(otherPane.id, { active: true });
+      markSplitViewPaneFocus(splitView, otherPane.id);
+    }
+    return;
+  }
+
   if (await glide.ctx.is_editing()) {
     await glide.keys.send(direction === "down" ? "<ArrowDown>" : "<ArrowUp>", {
       skip_mappings: true,
@@ -1211,10 +1555,10 @@ const moveSuggestionOrSwitchTab = async (direction: "up" | "down") => {
 };
 glide.keymaps.set(["normal", "insert"], "<C-j>", async () => {
   await moveSuggestionOrSwitchTab("down");
-}, { description: "Next suggestion or tab" });
+}, { description: "Other pane, next suggestion, or tab" });
 glide.keymaps.set(["normal", "insert"], "<C-k>", async () => {
   await moveSuggestionOrSwitchTab("up");
-}, { description: "Previous suggestion or tab" });
+}, { description: "Other pane, previous suggestion, or tab" });
 glide.keymaps.set("normal", "H", "back", {
   description: "Go back",
 });
@@ -1265,7 +1609,6 @@ if (previousTabSaver) {
   if (previousTabSaver.intervalId !== undefined) {
     clearInterval(previousTabSaver.intervalId);
   }
-  previousTabSaver.detachListeners?.();
 }
 
 const tabSaverState: TabSaverState = {
@@ -1347,8 +1690,12 @@ const pageHasUnsavedInputOrPlayingMedia = () => {
     return false;
   });
   const hasEditorContent = Array.from(document.querySelectorAll<HTMLElement>(
-    '[contenteditable="true"], [role="textbox"]',
+    "[contenteditable], [role='textbox']",
   )).some((element) => {
+    if (
+      !element.isContentEditable
+      || element.getAttribute("aria-readonly")?.toLowerCase() === "true"
+    ) return false;
     const content = element.innerHTML
       .replace(/<br\s*\/?\s*>/gi, "")
       .replace(/&nbsp;/gi, " ")
@@ -1428,12 +1775,15 @@ const clearInaccessibleTabOnUrlChange = (
 ) => {
   if (changeInfo.url) clearInaccessibleTab(tabId);
 };
-browser.tabs.onUpdated.addListener(clearInaccessibleTabOnUrlChange);
-browser.tabs.onRemoved.addListener(clearInaccessibleTab);
-tabSaverState.detachListeners = () => {
-  browser.tabs.onUpdated.removeListener(clearInaccessibleTabOnUrlChange);
-  browser.tabs.onRemoved.removeListener(clearInaccessibleTab);
-};
+glide.autocmds.create("ConfigLoaded", () => {
+  previousTabSaver?.detachListeners?.();
+  browser.tabs.onUpdated.addListener(clearInaccessibleTabOnUrlChange);
+  browser.tabs.onRemoved.addListener(clearInaccessibleTab);
+  tabSaverState.detachListeners = () => {
+    browser.tabs.onUpdated.removeListener(clearInaccessibleTabOnUrlChange);
+    browser.tabs.onRemoved.removeListener(clearInaccessibleTab);
+  };
+});
 
 tabSaverState.intervalId = setInterval(() => {
   void runTimedTabSaver();
