@@ -1,0 +1,99 @@
+name: Build Torlink package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.config/larbs/torlink/PKGBUILD'
+      - '.config/larbs/torlink/*.patch'
+      - '.github/workflows/build-torlink-package.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      release_tag: ${{ steps.metadata.outputs.release_tag }}
+      version: ${{ steps.metadata.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Record package version
+        id: metadata
+        shell: bash
+        run: |
+          recipe=.config/larbs/torlink/PKGBUILD
+          epoch=$(sed -n 's/^epoch=//p' "$recipe")
+          epoch=${epoch:-0}
+          pkgver=$(sed -n 's/^pkgver=//p' "$recipe")
+          pkgrel=$(sed -n 's/^pkgrel=//p' "$recipe")
+          version="${epoch}:${pkgver}-${pkgrel}"
+          tag="torlink-pkg-e${epoch}-v${pkgver}-r${pkgrel}-${GITHUB_SHA:0:12}"
+          printf 'version=%s\nrelease_tag=%s\n' "$version" "$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Build x86_64 Arch package
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace:ro" \
+            --volume "$GITHUB_WORKSPACE/artifacts:/artifacts" \
+            archlinux:base-devel \
+            /bin/bash -euo pipefail -c '
+              pacman -Syu --noconfirm --needed nodejs npm jq git
+              useradd --create-home builder
+              mkdir -p /tmp/torlink-recipe
+              cp -a /workspace/.config/larbs/torlink/. /tmp/torlink-recipe/
+              chown -R builder:builder /tmp/torlink-recipe
+              runuser -u builder -- bash -euc "
+                cd /tmp/torlink-recipe
+                makepkg --nodeps --cleanbuild --noconfirm
+              "
+              cp /tmp/torlink-recipe/*.pkg.tar.zst /artifacts/
+              cd /artifacts
+              sha256sum ./*.pkg.tar.zst > SHA256SUMS
+            '
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: torlink-pacman
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 90
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: torlink-pacman
+          path: artifacts
+
+      - name: Publish package on a versioned prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          package_file=$(find artifacts -maxdepth 1 -type f -name 'torlink-*.pkg.tar.zst' -print -quit)
+          checksum_file=artifacts/SHA256SUMS
+          tag='${{ needs.build.outputs.release_tag }}'
+          version='${{ needs.build.outputs.version }}'
+
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "$package_file" "$checksum_file" \
+              --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" "$package_file" "$checksum_file" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Torlink $version · patched x86_64 package" \
+              --notes "Arch/Artix pacman package built from dotfiles commit $GITHUB_SHA." \
+              --prerelease
+          fi
