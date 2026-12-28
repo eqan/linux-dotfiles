@@ -30,6 +30,31 @@ synthetic demo content. See the [screenshot notes](docs/screenshots/README.md).
 - **Native utilities:** clipboard history, `lf` file management and previews, terminal email, and system helpers.
 - **Arch and Artix support:** bootstrap for the X210Ai with systemd or OpenRC, plus update and recovery tools.
 
+## Programs and tools
+
+The bootstrap installs and configures the following main programs. Some are
+started only when requested, so the desktop stays lightweight.
+
+| Area | Programs and tools |
+| --- | --- |
+| Desktop | `dwm`, `st`, `dmenu`, `dwmblocks`, `ly`, `dunst`, `slock`, `screenkey`, `fastfetch` |
+| Browsing | [Glide Browser](docs/glide-browser.md), Chromium, `xdg-desktop-portal-termfilechooser` |
+| Files and documents | `lf`, `bat`, `chafa`, `highlight`, `poppler`, `zathura`/MuPDF, Docxy, `qpdf`, Ghostscript |
+| Development | Neovim, `fzf`, `clangd`, `rust-analyzer`, TypeScript Language Server, Python LSP, ShellCheck, Tectonic, `git`, GitHub CLI |
+| Media | MPV, `yt-dlp`, `ytfzf`, FFmpeg, `ffmpegthumbnailer`, `nsxiv`, `maim`, `tesseract` |
+| Audio | PipeWire, WirePlumber, `pulsemixer`, MPD/MPC/Ncmpcpp, Asak recorder, `audiorec` |
+| Mail and news | NeoMutt, Mutt Wizard, `isync`, `msmtp`, `pass`, GnuPG, `abook`, Newsboat |
+| Network and devices | NetworkManager, Bluetooth, `wlctl`, `simple-mtpfs`, `udisks2`, `ntfs-3g`, `cryptsetup` |
+| Productivity | Glues notes, patched Torlink, clipboard history, `calcurse`, `translate-shell`, `oxipng`, `pngquant`, `jpegoptim` |
+| Containers and remote support | Podman, Distrobox, the on-demand ROS 2 container, AnyDesk |
+
+The desktop also includes native helpers for clipboard storage and previews,
+power actions, brightness, weather, radar, Bluetooth, recording, and system
+updates. See the [desktop guide](docs/desktop.md) for workflows and shortcuts,
+the [Neovim guide](docs/neovim.md) for coding tools, and the
+[mail](docs/mail.md) and [file-management](docs/file-management.md) guides for
+those application groups.
+
 ## Quick start
 
 The installer targets the X210Ai, an account named `e`, an ext4 root filesystem,
