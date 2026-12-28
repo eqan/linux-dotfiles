@@ -27,9 +27,30 @@ if they all move, search and download stop working until that list is updated.
 The changes are source patches applied, in this order, to the upstream release
 before it is built: `torrentgalaxy.patch`, `no-auto-seed.patch`, `books.patch`.
 
-The dotfiles bootstrap installs `webtorrent-cli` and builds this local package.
-Run `.config/larbs/install-torlink` to apply it manually or after updating the
-recipe.
+The dotfiles bootstrap installs `webtorrent-cli` and fetches the matching
+package from this dotfiles repository's GitHub release. The installer verifies
+the checksum and package version before installing it with pacman.
+
+## Build remotely with GitHub Actions
+
+`.github/workflows/build-torlink-package.yml` builds the patched x86_64 Arch
+package on GitHub Actions when `PKGBUILD` or a patch changes on `main`, then
+publishes it as a versioned prerelease asset. The bootstrap records the
+GitHub `owner/repo` from the clone's `origin` URL. After pushing the workflow
+and recipe, wait for its Actions run to publish the matching package release;
+the installer downloads the release matching the local recipe version.
+
+```sh
+.config/larbs/install-torlink
+```
+
+Use `.config/larbs/install-torlink --local` to build on this machine, or
+`--package /path/to/package.pkg.tar.zst` to install a downloaded package. The
+installer checks SHA-256, package name, version, and architecture. This release
+asset is a pacman package, not a standalone executable: Node.js and
+`webtorrent-cli` remain runtime dependencies, so remote building saves local
+build resources but does not reduce Torlink's RAM use while running. Increment
+`pkgrel` whenever a local patch changes so the installed package version advances.
 
 Build/update the locally patched AUR package from this directory with:
 

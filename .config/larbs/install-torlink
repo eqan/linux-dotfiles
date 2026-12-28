@@ -1,7 +1,36 @@
 #!/bin/sh
-# Install the repository-patched Torlink package and its AUR runtime dependency.
+# Install the repository-patched Torlink release and its AUR runtime dependency.
 
 set -eu
+
+package_file=
+local_build=0
+case "${1:-}" in
+	'') ;;
+	--package)
+		[ "$#" -eq 2 ] || {
+			echo 'Usage: install-torlink [--local | --package /path/to/torlink.pkg.tar.zst]' >&2
+			exit 2
+		}
+		package_file=$2
+		;;
+	--local)
+		[ "$#" -eq 1 ] || {
+			echo 'Usage: install-torlink [--local | --package /path/to/torlink.pkg.tar.zst]' >&2
+			exit 2
+		}
+		local_build=1
+		;;
+	--help)
+		echo 'Usage: install-torlink [--local | --package /path/to/torlink.pkg.tar.zst]'
+		echo 'Default: install the matching package from the dotfiles GitHub release.'
+		exit 0
+		;;
+	*)
+		echo 'Usage: install-torlink [--local | --package /path/to/torlink.pkg.tar.zst]' >&2
+		exit 2
+		;;
+esac
 
 config_root=${XDG_CONFIG_HOME:-$HOME/.config}
 recipe_dir="$config_root/larbs/torlink"
@@ -32,12 +61,107 @@ fi
 yay ${askpass:+--sudoflags=$askpass} -S --needed --noconfirm webtorrent-cli
 
 epoch=$(sed -n 's/^epoch=//p' "$recipe_dir/PKGBUILD")
+epoch=${epoch:-0}
 pkgver=$(sed -n 's/^pkgver=//p' "$recipe_dir/PKGBUILD")
 pkgrel=$(sed -n 's/^pkgrel=//p' "$recipe_dir/PKGBUILD")
 installed=$(pacman -Q torlink 2>/dev/null | awk '{print $2}' || true)
 version=$epoch:$pkgver-$pkgrel
-if [ "$installed" = "$version" ]; then
+if [ -z "$package_file" ] && [ "$installed" = "$version" ]; then
 	echo "Torlink $installed with local patches is already installed."
+	exit 0
+fi
+
+install_package() {
+	package_file=$1
+	[ -f "$package_file" ] || {
+		echo "Torlink package not found: $package_file" >&2
+		exit 1
+	}
+	package_info=$(pacman -Qp --print-format '%n %v %a' "$package_file")
+	IFS=' ' read -r package_name package_version package_arch <<EOF
+$package_info
+EOF
+	[ "$package_name" = torlink ] && [ "$package_version" = "$version" ] && \
+		[ "$package_arch" = "$(uname -m)" ] || {
+		echo "Package must be torlink $version for $(uname -m); found $package_info" >&2
+		exit 1
+	}
+	sudo $askpass pacman -U --noconfirm "$package_file"
+}
+
+if [ -n "$package_file" ]; then
+	install_package "$package_file"
+	exit 0
+fi
+
+if [ "$local_build" -eq 0 ]; then
+	release_repo=${TORLINK_RELEASE_REPO:-}
+	if [ -z "$release_repo" ] && [ -f "$recipe_dir/release-repo" ]; then
+		release_repo=$(sed -n '1p' "$recipe_dir/release-repo")
+	fi
+	case "$release_repo" in
+		*/*) ;;
+		*)
+			echo 'No Torlink release repository is configured; set TORLINK_RELEASE_REPO=owner/repo.' >&2
+			exit 1
+			;;
+	esac
+	case "$release_repo" in
+		*[!A-Za-z0-9_./-]*|*/*/*)
+			echo 'Invalid Torlink release repository; expected owner/repo.' >&2
+			exit 1
+			;;
+	esac
+	command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || {
+		echo 'curl and jq are required to install the GitHub release package.' >&2
+		exit 1
+	}
+
+	build_dir=$(mktemp -d)
+	trap 'rm -rf "$build_dir"' EXIT HUP INT TERM
+	releases_url="https://api.github.com/repos/$release_repo/releases?per_page=100"
+	release_json=$(curl --proto '=https' --tlsv1.2 -fLsS --retry 2 \
+		--connect-timeout 10 --max-time 45 "$releases_url") || {
+		echo "Could not fetch releases for $release_repo." >&2
+		exit 1
+	}
+	tag_prefix="torlink-pkg-e${epoch}-v${pkgver}-r${pkgrel}-"
+	release_tag=$(printf '%s\n' "$release_json" | jq -r --arg prefix "$tag_prefix" \
+		'[.[] | select(.tag_name | startswith($prefix))] | sort_by(.created_at) | last | .tag_name // empty')
+	[ -n "$release_tag" ] || {
+		echo "No Torlink package release for $version found in $release_repo; wait for GitHub Actions or use --local." >&2
+		exit 1
+	}
+	package_asset=$(printf '%s\n' "$release_json" | jq -r --arg tag "$release_tag" \
+		'[.[] | select(.tag_name == $tag) | .assets[] | select(.name | endswith(".pkg.tar.zst"))][0].name // empty')
+	package_url=$(printf '%s\n' "$release_json" | jq -r --arg tag "$release_tag" \
+		'[.[] | select(.tag_name == $tag) | .assets[] | select(.name | endswith(".pkg.tar.zst"))][0].browser_download_url // empty')
+	checksum_url=$(printf '%s\n' "$release_json" | jq -r --arg tag "$release_tag" \
+		'[.[] | select(.tag_name == $tag) | .assets[] | select(.name == "SHA256SUMS")][0].browser_download_url // empty')
+	[ -n "$package_asset" ] && [ -n "$package_url" ] && [ -n "$checksum_url" ] || {
+		echo "Torlink release $release_tag is missing its package or checksum." >&2
+		exit 1
+	}
+	case "$package_asset" in
+		*[!A-Za-z0-9._:+-]*|*/*)
+			echo 'Torlink release contains an invalid package filename.' >&2
+			exit 1
+			;;
+	esac
+	case "$package_url" in
+		"https://github.com/$release_repo/releases/download/"*) ;;
+		*) echo 'Torlink package URL is outside the configured GitHub release.' >&2; exit 1 ;;
+	esac
+	case "$checksum_url" in
+		"https://github.com/$release_repo/releases/download/"*) ;;
+		*) echo 'Torlink checksum URL is outside the configured GitHub release.' >&2; exit 1 ;;
+	esac
+	curl --proto '=https' --tlsv1.2 -fLsS --retry 2 --connect-timeout 10 \
+		--max-time 300 "$package_url" -o "$build_dir/$package_asset"
+	curl --proto '=https' --tlsv1.2 -fLsS --retry 2 --connect-timeout 10 \
+		--max-time 45 "$checksum_url" -o "$build_dir/SHA256SUMS"
+	(cd "$build_dir" && sha256sum -c SHA256SUMS)
+	install_package "$build_dir/$package_asset"
 	exit 0
 fi
 
