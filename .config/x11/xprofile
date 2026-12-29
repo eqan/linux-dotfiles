@@ -9,8 +9,8 @@ xrandr --dpi 186
 
 # Load the LARBS X resources (including Xft DPI) before starting dwm.
 xrdb -merge "${XDG_CONFIG_HOME:-$HOME/.config}/x11/xresources"
-# Caps tap is Escape; holding Caps is the dwm modifier. Physical Escape still
-# toggles Caps Lock, and the right-side Menu key remains an alternate modifier.
+# keyd handles Caps/Escape tap-hold at the input layer, independent of XKB
+# layout changes. Reapply the remaining X11 keyboard options for dwm.
 "$HOME/.local/bin/remaps"
 # Prefer the user-built suckless programs and desktop helpers. Status modules
 # live in their own directory, so dwmblocks must be able to resolve `sb-*`.

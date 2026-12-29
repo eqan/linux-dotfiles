@@ -174,9 +174,14 @@ check 'camera viewer tools are installed' sh -c 'command -v mpv >/dev/null && co
 check 'camera box has its floating toggle shortcut' sh -c 'test -x "$HOME/.local/bin/camview-box" && grep -Fq "XK_c" "$HOME/.local/src/dwm/config.h" && grep -Fq "Camera Box" "$HOME/.local/src/dwm/config.h"'
 check 'PipeWire audio stack is installed' sh -c 'pacman -Q pipewire pipewire-pulse pipewire-audio wireplumber >/dev/null 2>&1'
 check 'AnyDesk service is disabled at startup' sh -c '! "$HOME/.local/bin/larbs-service" is-enabled anydesk.service'
-check 'Caps tap sends Escape and hold provides the dwm modifier' sh -c 'pacman -Q xcape >/dev/null && grep -Fq "caps:swapescape" "$HOME/.local/bin/remaps" && grep -Fq "add mod4 = Hyper_R" "$HOME/.local/bin/remaps" && grep -Fq "keycode 248 = Escape" "$HOME/.local/bin/remaps" && grep -Fq "xcape -t 1200" "$HOME/.local/bin/remaps" && grep -Fq "Hyper_R=Escape" "$HOME/.local/bin/remaps"'
-check 'keyboard layout changes restore the dual-role Caps mapping' sh -c 'grep -Fq "remaps" "$HOME/.local/bin/statusbar/sb-kbselect" && grep -Fq "remaps" "$HOME/.config/x11/xprofile"'
-check 'Mod+F12 reapplies the dual-role Caps and Menu mappings' grep -Fq 'remaps' "$HOME/.local/src/dwm/config.h"
+check 'keyd config maps Caps tap to Escape, hold to Mod, and Escape to CapsLock' sh -c 'pacman -Q keyd >/dev/null && grep -Fq "capslock = overload(meta, esc)" "$HOME/.config/keyd/default.conf" && grep -Fq "esc = capslock" "$HOME/.config/keyd/default.conf"'
+if [ "$pid1" = openrc-init ]; then
+	check 'keyd is enabled and running under OpenRC' sh -c 'pacman -Q keyd-openrc >/dev/null && test -L /etc/runlevels/default/keyd && pgrep -x keyd >/dev/null'
+else
+	check 'keyd is enabled and running under systemd' sh -c '"$HOME/.local/bin/larbs-service" is-enabled keyd.service && "$HOME/.local/bin/larbs-service" is-active keyd.service'
+fi
+check 'keyboard layout changes preserve keyd tap-hold mapping' sh -c 'grep -Fq "remaps" "$HOME/.local/bin/statusbar/sb-kbselect" && grep -Fq "keyd handles Caps/Escape tap-hold" "$HOME/.config/x11/xprofile"'
+check 'Mod+F12 reapplies XKB and Menu-key mappings' grep -Fq 'remaps' "$HOME/.local/src/dwm/config.h"
 check 'MPD does not start with the X session' grep -Fqx 'autostart="dunst unclutter"' "$HOME/.config/x11/xprofile"
 check 'system MPD service is disabled' sh -c '! "$HOME/.local/bin/larbs-service" is-enabled mpd.service'
 check 'on-demand AnyDesk launch commands are installed' sh -c 'test -x "$HOME/.local/bin/anydesk-start" && test -x "$HOME/.local/bin/anydesk-stop"'

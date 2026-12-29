@@ -99,7 +99,7 @@ Mod+Shift+F10	Power	Cycle automatic, power-saver, and balanced display/CPU profi
 Mod+F11	Camera	Open Insta360 Link 2C 4K viewer
 Mod+Shift+F11	Display	Toggle night mode / blue light filter
 Mod+Shift+b	Windows	Toggle dwm status bar
-Mod+F12	Keyboard	Reapply the dual-role Caps Mod and Menu key mappings
+Mod+F12	Keyboard	Reapply X11 keyboard options; keyd keeps the Caps/Escape mapping active
 Mod+Shift+c	Camera	Toggle floating camera preview
 Mod+Shift+s	Screenshots	Open screenshot actions; saved captures go in ~/screenshot
 Print	Screenshots	Save full-screen capture in ~/screenshot

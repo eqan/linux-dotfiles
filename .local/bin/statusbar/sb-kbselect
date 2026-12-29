@@ -1,7 +1,8 @@
 #!/bin/sh
 
 # Displays the current keyboard layout and changes it from the statusbar.
-# Reapply the XKB options and dual-role Caps mapping after a layout change.
+# Caps/Escape tap-hold behavior is handled system-wide by keyd. Reapply the
+# remaining XKB options after a layout change.
 
 kb="$(setxkbmap -query | while read -r key value; do
 	[ "$key" = "layout:" ] && { echo "$value"; break ;}
@@ -18,7 +19,6 @@ case $BLOCK_BUTTON in
 	[ -z "$kb_choice" ] && exit
 	setxkbmap -option "" \
 		-option terminate:ctrl_alt_bksp \
-		-option caps:swapescape \
 		-option altwin:menu_win \
 		"$kb_choice"
 	"$HOME/.local/bin/remaps"

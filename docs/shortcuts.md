@@ -1,7 +1,8 @@
 # Keyboard shortcuts
 
-`Super` is the Windows key. The Menu key also acts as Super. Escape and
-Caps Lock are swapped in X and the text console.
+`Super` is the Windows key. The Menu key also acts as Super. `keyd` swaps
+Escape and Caps Lock system-wide: tap Caps for Escape, hold it for the dwm
+modifier, and press physical Escape for Caps Lock.
 
 Press `Super+F1` to open the searchable shortcut catalog. Start typing to
 filter entries or use the arrow keys to browse. Press `Super+Shift+F1` to edit

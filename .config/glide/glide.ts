@@ -170,6 +170,16 @@ glide.o.newtab_url = "about:newtab";
 glide.g.mapleader = "<Space>";
 
 const switchModes: GlideMode[] = ["normal", "insert", "visual", "command"];
+const isWebPage = (url: string | undefined) => /^https?:\/\//i.test(url ?? "");
+const hasContentAccess = async (url: string | undefined) => {
+  if (!isWebPage(url)) return false;
+  try {
+    const origin = new URL(url!).origin;
+    return await browser.permissions.contains({ origins: [`${origin}/*`] });
+  } catch {
+    return false;
+  }
+};
 // Keep native and JS-built date/time segments in insert mode as focus moves
 // between their individual fields.
 glide.o.switch_mode_on_focus = true;
@@ -364,83 +374,22 @@ glide.keymaps.set("normal", "<C-u>", () => scrollCurrentSurface("half-up"), {
 });
 
 const temporalFieldIsFocused = async () => {
-  const tab = await glide.tabs.active();
-  return glide.content.execute(() => {
-    if (!document.hasFocus()) return false;
-    let field = document.activeElement;
-    while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
-    if (!(field instanceof Element)) return false;
+  try {
+    const tab = await glide.tabs.active();
+    // Internal pages, PDFs, and other restricted surfaces cannot be inspected
+    // with content.execute. Treat them as ordinary fields and keep `i` usable.
+    if (!(await hasContentAccess(tab.url))) return false;
 
-    const control = field.closest(
-      "input, select, textarea, [role='spinbutton'], [role='textbox'], [role='combobox'], [contenteditable='true'], [tabindex]",
-    );
-    if (!control) return false;
-
-    const type = control instanceof HTMLInputElement ? control.type : "";
-    const temporalType = ["date", "time", "datetime-local", "month", "week"].includes(type);
-    const labelledBy = control.getAttribute("aria-labelledby")
-      ?.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
-    const labels = control instanceof HTMLInputElement
-      ? Array.from(control.labels ?? []).map((label) => label.textContent ?? "").join(" ")
-      : "";
-    const group = control.closest("fieldset, [role='group']");
-    const description = [
-      control.getAttribute("aria-label"), labelledBy, labels,
-      control.getAttribute("name"), control.id, control.getAttribute("class"),
-      control.getAttribute("placeholder"), group?.getAttribute("aria-label"),
-      group?.querySelector("legend")?.textContent,
-    ].filter(Boolean).join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ");
-
-    return temporalType || /\b(date|time|dob|birth|birthday|day|month|year|hour|minute|second|am|pm|yyyy|mm|dd)\b/i.test(description);
-  }, { tab_id: tab.id });
-};
-
-const temporalFocusMessengers = new Map<
-  number,
-  glide.ParentMessenger<{ temporal_field_focused: null }>
->();
-
-const installTemporalFocusListener = (tabId: number) => {
-  let messenger = temporalFocusMessengers.get(tabId);
-  if (!messenger) {
-    messenger = glide.messengers.create<{ temporal_field_focused: null }>((message) => {
-      if (message.name !== "temporal_field_focused") return;
-      void browser.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
-        const modeConfig = glide.modes.get(glide.ctx.mode);
-        const switchOnFocus = modeConfig?.switch_mode_on_focus ?? glide.o.switch_mode_on_focus;
-        if (tab?.id === tabId && switchOnFocus) {
-          return glide.excmds.execute("mode_change insert");
-        }
-      });
-    });
-    temporalFocusMessengers.set(tabId, messenger);
-  }
-
-  messenger.content.execute((contentMessenger) => {
-    const page = window as typeof window & Record<string, unknown>;
-    const listenerKey = "__larbsTemporalFocusListener";
-    for (const oldKey of [listenerKey, "__larbsDateFieldModeListener"]) {
-      const oldListener = page[oldKey];
-      if (typeof oldListener === "function") {
-        document.removeEventListener("focusin", oldListener as EventListener, true);
-        delete page[oldKey];
-      }
-    }
-
-    const onFocus = (event: Event) => {
-      const target = event.target instanceof Element ? event.target : document.activeElement;
-      if (!(target instanceof Element)) return;
-      let field: Element = target;
-      let nested = field.shadowRoot?.activeElement;
-      while (nested) {
-        field = nested;
-        nested = field.shadowRoot?.activeElement;
-      }
+    return await glide.content.execute(() => {
+      if (!document.hasFocus()) return false;
+      let field = document.activeElement;
+      while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+      if (!(field instanceof Element)) return false;
 
       const control = field.closest(
         "input, select, textarea, [role='spinbutton'], [role='textbox'], [role='combobox'], [contenteditable='true'], [tabindex]",
       );
-      if (!control) return;
+      if (!control) return false;
 
       const type = control instanceof HTMLInputElement ? control.type : "";
       const temporalType = ["date", "time", "datetime-local", "month", "week"].includes(type);
@@ -457,22 +406,108 @@ const installTemporalFocusListener = (tabId: number) => {
         group?.querySelector("legend")?.textContent,
       ].filter(Boolean).join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ");
 
-      if (temporalType || /\b(date|time|dob|birth|birthday|day|month|year|hour|minute|second|am|pm|yyyy|mm|dd)\b/i.test(description)) {
-        contentMessenger.send("temporal_field_focused");
+      return temporalType || /\b(date|time|dob|birth|birthday|day|month|year|hour|minute|second|am|pm|yyyy|mm|dd)\b/i.test(description);
+    }, { tab_id: tab.id });
+  } catch (error) {
+    // A regular web tab can still lack host permission. In that case, use the
+    // ordinary Vim insert transition instead of surfacing a browser error.
+    console.debug("Skipping temporal-field detection for an inaccessible tab", error);
+    return false;
+  }
+};
+
+const temporalFocusMessengers = new Map<
+  number,
+  glide.ParentMessenger<{ temporal_field_focused: null }>
+>();
+
+const installTemporalFocusListener = async (tabId: number, url: string) => {
+  if (!(await hasContentAccess(url))) return;
+
+  let messenger = temporalFocusMessengers.get(tabId);
+  if (!messenger) {
+    messenger = glide.messengers.create<{ temporal_field_focused: null }>((message) => {
+      if (message.name !== "temporal_field_focused") return;
+      void browser.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
+        const modeConfig = glide.modes.get(glide.ctx.mode);
+        const switchOnFocus = modeConfig?.switch_mode_on_focus ?? glide.o.switch_mode_on_focus;
+        if (tab?.id === tabId && switchOnFocus) {
+          return glide.excmds.execute("mode_change insert");
+        }
+      }).catch((error) => {
+        console.debug("Could not apply insert mode after a temporal field received focus", error);
+      });
+    });
+    temporalFocusMessengers.set(tabId, messenger);
+  }
+
+  try {
+    messenger.content.execute((contentMessenger) => {
+      const page = window as typeof window & Record<string, unknown>;
+      const listenerKey = "__larbsTemporalFocusListener";
+      for (const oldKey of [listenerKey, "__larbsDateFieldModeListener"]) {
+        const oldListener = page[oldKey];
+        if (typeof oldListener === "function") {
+          document.removeEventListener("focusin", oldListener as EventListener, true);
+          delete page[oldKey];
+        }
       }
-    };
-    page[listenerKey] = onFocus;
-    document.addEventListener("focusin", onFocus, true);
-  }, { tab_id: tabId });
+
+      const onFocus = (event: Event) => {
+        const target = event.target instanceof Element ? event.target : document.activeElement;
+        if (!(target instanceof Element)) return;
+        let field: Element = target;
+        let nested = field.shadowRoot?.activeElement;
+        while (nested) {
+          field = nested;
+          nested = field.shadowRoot?.activeElement;
+        }
+
+        const control = field.closest(
+          "input, select, textarea, [role='spinbutton'], [role='textbox'], [role='combobox'], [contenteditable='true'], [tabindex]",
+        );
+        if (!control) return;
+
+        const type = control instanceof HTMLInputElement ? control.type : "";
+        const temporalType = ["date", "time", "datetime-local", "month", "week"].includes(type);
+        const labelledBy = control.getAttribute("aria-labelledby")
+          ?.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+        const labels = control instanceof HTMLInputElement
+          ? Array.from(control.labels ?? []).map((label) => label.textContent ?? "").join(" ")
+          : "";
+        const group = control.closest("fieldset, [role='group']");
+        const description = [
+          control.getAttribute("aria-label"), labelledBy, labels,
+          control.getAttribute("name"), control.id, control.getAttribute("class"),
+          control.getAttribute("placeholder"), group?.getAttribute("aria-label"),
+          group?.querySelector("legend")?.textContent,
+        ].filter(Boolean).join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ");
+
+        if (temporalType || /\b(date|time|dob|birth|birthday|day|month|year|hour|minute|second|am|pm|yyyy|mm|dd)\b/i.test(description)) {
+          contentMessenger.send("temporal_field_focused");
+        }
+      };
+      page[listenerKey] = onFocus;
+      document.addEventListener("focusin", onFocus, true);
+    }, { tab_id: tabId });
+  } catch (error) {
+    // Host permissions may be absent on a site; don't turn an optional focus
+    // helper into a Glide notification/error for normal navigation.
+    console.debug(`Skipping temporal focus listener for inaccessible tab ${tabId}`, error);
+  }
 };
 
 const installTemporalFocusListenerForActiveTab = async () => {
   const tab = await glide.tabs.active();
-  if (/^https?:/.test(tab.url ?? "")) installTemporalFocusListener(tab.id);
+  if (tab.url) await installTemporalFocusListener(tab.id, tab.url);
 };
 
 glide.autocmds.create("UrlEnter", /.*/, ({ tab_id, url }) => {
-  if (/^https?:/.test(url)) installTemporalFocusListener(tab_id);
+  if (isWebPage(url)) {
+    void installTemporalFocusListener(tab_id, url).catch((error) => {
+      console.debug(`Could not install temporal focus listener for tab ${tab_id}`, error);
+    });
+  }
 });
 const temporalFocusRuntime = glide.g as typeof glide.g & {
   larbsTemporalFocusDetach?: () => void;
@@ -492,6 +527,8 @@ glide.autocmds.create("ConfigLoaded", () => {
 glide.autocmds.create("ModeChanged", "insert:normal", () => {
   void temporalFieldIsFocused().then((focused) => {
     if (focused) return glide.excmds.execute("mode_change insert");
+  }).catch((error) => {
+    console.debug("Could not restore insert mode for a temporal field", error);
   });
 });
 
@@ -546,17 +583,23 @@ glide.keymaps.set("normal", "f", () => {
 }, { description: "Show page hints without auto-selecting" });
 
 const downloadHintedResource: glide.HintAction = async ({ content }) => {
-  const url = await content.execute((target) => {
-    if (target instanceof HTMLAnchorElement) return target.href;
-    if (target instanceof HTMLImageElement) return target.currentSrc || target.src;
-    if (target instanceof HTMLMediaElement) {
-      return target.currentSrc
-        || target.src
-        || target.querySelector<HTMLSourceElement>("source[src]")?.src
-        || "";
-    }
-    return "";
-  });
+  let url: string;
+  try {
+    url = await content.execute((target) => {
+      if (target instanceof HTMLAnchorElement) return target.href;
+      if (target instanceof HTMLImageElement) return target.currentSrc || target.src;
+      if (target instanceof HTMLMediaElement) {
+        return target.currentSrc
+          || target.src
+          || target.querySelector<HTMLSourceElement>("source[src]")?.src
+          || "";
+      }
+      return "";
+    });
+  } catch (error) {
+    console.debug("Cannot inspect the selected element on this restricted tab", error);
+    return;
+  }
 
   if (!/^https?:\/\//i.test(url)) {
     console.warn("The selected element has no directly downloadable URL", url);
