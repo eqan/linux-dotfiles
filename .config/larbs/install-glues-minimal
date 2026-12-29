@@ -4,18 +4,25 @@
 set -eu
 
 install_dir=${CARGO_HOME:-"$HOME/.local/share/cargo"}/bin
+source_dir=${GLUES_SOURCE_DIR:-"$HOME/glues-minimal-terminal-note-taker"}
 machine=$(uname -m)
 case "$machine" in
 	x86_64) asset=glues-linux-x86_64 ;;
 	*) echo "No prebuilt Glues release for $machine." >&2; exit 1 ;;
 esac
 
-temporary=$(mktemp)
-trap 'unlink "$temporary"' EXIT
-curl --fail --location --silent --show-error \
-	"https://github.com/eqan/glues-minimal-terminal-note-taker/releases/latest/download/$asset" \
-	-o "$temporary"
-install -Dm755 "$temporary" "$install_dir/glues"
+if [ -f "$source_dir/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+	CARGO_TARGET_DIR="$source_dir/target" cargo build \
+		--manifest-path "$source_dir/Cargo.toml" --release --bin glues
+	install -Dm755 "$source_dir/target/release/glues" "$install_dir/glues"
+else
+	temporary=$(mktemp)
+	trap 'unlink "$temporary"' EXIT
+	curl --fail --location --silent --show-error \
+		"https://github.com/eqan/glues-minimal-terminal-note-taker/releases/latest/download/$asset" \
+		-o "$temporary"
+	install -Dm755 "$temporary" "$install_dir/glues"
+fi
 
 if pacman -Qq glues >/dev/null 2>&1; then
 	sudo pacman -Rns --noconfirm glues
