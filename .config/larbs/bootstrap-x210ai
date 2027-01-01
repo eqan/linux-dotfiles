@@ -102,6 +102,7 @@ yay -S --needed \
 	abook anydesk-bin gotop-bin htop-vim mutt-wizard pinentry-dmenu simple-mtpfs wlctl-bin \
 	zsh-fast-syntax-highlighting-git
 "$HOME/.config/larbs/install-torlink"
+"$HOME/.config/larbs/install-camera-mirror"
 
 # Link the repository-managed NeoMutt settings into an existing Mutt Wizard
 # account. Fresh installs add this source after setup-mutt-wizard creates it.
@@ -239,7 +240,7 @@ install -Dm644 "$HOME/.config/larbs/dwm-shortcuts" "$shortcut_file"
 for helper in \
 	anydesk-start anydesk-stop arch-update compiler markdown-mermaid neomutt-address-query mail-address-index neomutt-sendmail neomutt-editor sync-neomutt-config setup-mutt-wizard mail-sync neomutt-copy-content dmenu_run dmenusnippet stop-ai-agents bluetooth-autoconnect btmenu btstatus brightness-step mpd-start mpd-stop reboot poweroff suspend \
 	larbs-service \
-	camview camview-box clipboard-copy clipboard-images \
+	camview camview-box cam-mirror clipboard-copy clipboard-images \
 	displayselect dmenurecord dmenuunicode lfub mounter nightlight \
 	pauseallmpv remaps ros2box setbg shortcuts-edit shortcuts-menu \
 	shutdown sysact td-toggle topdf torwrap unmounter power-mode glide glide-browser-optimized audiorec audio-postprocess \

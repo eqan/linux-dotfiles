@@ -154,6 +154,10 @@ shell aliases.
 `Super+Shift+C` toggles a floating 640×360 bottom-right preview that stays
 visible across workspaces. Both prefer the Insta360 Link 2C, then select any
 external UVC camera, with a `/dev/video*` fallback.
+`Super+Ctrl+F11` toggles the Link 2C's horizontal mirror in the camera itself,
+so the changed orientation is sent to Teams and other camera apps. The command
+`cam-mirror toggle|on|off|status` is also available. It uses Insta360's UVC SDK only
+when called and does not run a virtual-camera or video-filter process.
 
 MPV is the default handler for the video MIME types in its desktop entry. Its
 FFmpeg decoder covers common local formats. DRM-protected streams and unusual

@@ -98,6 +98,7 @@ Mod+F10	Drives	Unmount a drive
 Mod+Shift+F10	Power	Cycle automatic, power-saver, and balanced display/CPU profiles
 Mod+F11	Camera	Open Insta360 Link 2C 4K viewer
 Mod+Shift+F11	Display	Toggle night mode / blue light filter
+Mod+Ctrl+F11	Camera	Toggle the Link 2C's outgoing horizontal mirror
 Mod+Shift+b	Windows	Toggle dwm status bar
 Mod+F12	Keyboard	Reapply X11 keyboard options; keyd keeps the Caps/Escape mapping active
 Mod+Shift+c	Camera	Toggle floating camera preview

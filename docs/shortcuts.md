@@ -63,6 +63,7 @@ focused window.
 | `Super+Shift+Print` / `Super+Delete` | Stop and finalize the active recording |
 | `Super+F11` | Open the external 4K camera view |
 | `Super+Shift+c` | Toggle the floating camera preview |
+| `Super+Ctrl+F11` | Toggle the Insta360 camera's outgoing video mirror |
 | `Ctrl+Shift+h` | Open or hide clipboard history |
 | `Super+grave` | Open the emoji picker |
 | `Super+Insert` | Type a saved snippet |

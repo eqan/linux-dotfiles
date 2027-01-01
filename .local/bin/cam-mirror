@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+ctl="$HOME/.local/bin/cam-mirrorctl"
+action=${1:-toggle}
+
+if [ "$#" -gt 1 ]; then
+	printf 'Usage: cam-mirror [toggle|on|off|status]\n' >&2
+	exit 2
+fi
+
+if output=$("$ctl" "$action" 2>&1); then
+	output=$(printf '%s\n' "$output" | tail -n 1)
+	if [ "$action" = status ]; then
+		printf '%s\n' "$output"
+	else
+		notify-send --app-name='Camera' --expire-time=1800 \
+			'Insta360 Link 2C' "$output" || true
+	fi
+else
+	notify-send --app-name='Camera' --urgency=critical --expire-time=4000 \
+		'Insta360 Link 2C' "$output" || true
+	printf '%s\n' "$output" >&2
+	exit 1
+fi

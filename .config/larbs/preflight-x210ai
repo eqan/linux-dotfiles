@@ -172,6 +172,7 @@ check 'AC/battery service switches the panel refresh rate' grep -Fq 'xrandr --ou
 check 'Intel VA-API media driver is installed' sh -c 'pacman -Q intel-media-driver >/dev/null 2>&1 && test -r /usr/lib/dri/iHD_drv_video.so'
 check 'camera viewer tools are installed' sh -c 'command -v mpv >/dev/null && command -v v4l2-ctl >/dev/null'
 check 'camera box has its floating toggle shortcut' sh -c 'test -x "$HOME/.local/bin/camview-box" && grep -Fq "XK_c" "$HOME/.local/src/dwm/config.h" && grep -Fq "Camera Box" "$HOME/.local/src/dwm/config.h"'
+check 'camera mirror toggle is installed and bound' sh -c 'test -x "$HOME/.local/bin/cam-mirror" && test -x "$HOME/.local/bin/cam-mirrorctl" && grep -Fq "cam-mirror" "$HOME/.local/src/dwm/config.h"'
 check 'PipeWire audio stack is installed' sh -c 'pacman -Q pipewire pipewire-pulse pipewire-audio wireplumber >/dev/null 2>&1'
 check 'AnyDesk service is disabled at startup' sh -c '! "$HOME/.local/bin/larbs-service" is-enabled anydesk.service'
 check 'keyd config maps Caps tap to Escape, hold to Mod, and Escape to CapsLock' sh -c 'pacman -Q keyd >/dev/null && grep -Fq "capslock = overload(meta, esc)" "$HOME/.config/keyd/default.conf" && grep -Fq "esc = capslock" "$HOME/.config/keyd/default.conf"'

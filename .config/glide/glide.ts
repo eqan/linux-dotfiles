@@ -79,7 +79,7 @@ const zenPrefs = {
   "browser.newtabpage.activity-stream.feeds.section.topstories": false,
   "browser.newtabpage.activity-stream.showSponsored": false,
   "browser.newtabpage.activity-stream.showSponsoredCheckboxes": false,
-  // Keep the native Downloads toolbar button visible when no downloads are active.
+  // Keep the native popup anchor available; CSS hides its idle artwork.
   "browser.download.autohideButton": false,
   "browser.download.manager.addToRecentDocs": false,
   "browser.nova.enabled": false,
@@ -314,6 +314,48 @@ const scrollWithVimKey = async (direction: "up" | "down") => {
   await scrollCurrentSurface(direction, multiplier);
 };
 
+const isYouTubeUrl = (url: string | undefined) => {
+  if (!url) return false;
+  try {
+    return /(^|\.)youtube\.com$/i.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
+
+const youtubePlayerHasKeyboardFocus = async () => {
+  const tab = await glide.tabs.active();
+  if (!tab.id || !isYouTubeUrl(tab.url)) return false;
+
+  try {
+    return await glide.content.execute(() => {
+      const player = document.querySelector<HTMLElement>("#movie_player");
+      const focused = document.activeElement;
+      return Boolean(player && (
+        player.contains(focused)
+        || player.matches(":focus-within")
+        || player.matches(":hover")
+        || player.classList.contains("ytp-keyboard-focused")
+      ));
+    }, { tab_id: tab.id });
+  } catch {
+    return false;
+  }
+};
+
+const forwardYouTubePlayerKey = async (key: string) => {
+  if (!await youtubePlayerHasKeyboardFocus()) return false;
+  await glide.keys.send(key, { skip_mappings: true });
+  return true;
+};
+
+const forwardYouTubePageKey = async (key: string) => {
+  const tab = await glide.tabs.active();
+  if (!isYouTubeUrl(tab.url)) return false;
+  await glide.keys.send(key, { skip_mappings: true });
+  return true;
+};
+
 const extensionsPanelIsOpen = () => {
   const panel = document.getElementById("unified-extensions-panel");
   return panel !== null && !panel.hasAttribute("hidden");
@@ -350,12 +392,14 @@ const moveExtensionsWithVim = async (direction: "up" | "down") => {
 
 glide.keymaps.set("normal", "j", async () => {
   if (await moveExtensionsWithVim("down")) return;
+  if (await forwardYouTubePlayerKey("j")) return;
   await scrollWithVimKey("down");
 }, {
   description: "Scroll the current page or dialog down",
 });
 glide.keymaps.set("normal", "k", async () => {
   if (await moveExtensionsWithVim("up")) return;
+  if (await forwardYouTubePlayerKey("k")) return;
   await scrollWithVimKey("up");
 }, {
   description: "Scroll the current page or dialog up",
@@ -536,6 +580,7 @@ glide.autocmds.create("ModeChanged", "insert:normal", () => {
 // in native date/time controls. Preserve the segment there; keep Vim behavior
 // for other editable fields.
 glide.keymaps.set("normal", "i", async () => {
+  if (await forwardYouTubePlayerKey("i")) return;
   const command = await temporalFieldIsFocused()
     ? "mode_change insert"
     : "mode_change insert --automove=left";
@@ -578,7 +623,8 @@ glide.keymaps.set("normal", "o", async () => {
 // hint label. Require a typed label to choose a page element.
 glide.o.hint_chars = "hjklasdgyuiopqwertnmzxcvb";
 glide.o.hint_size = "13px";
-glide.keymaps.set("normal", "f", () => {
+glide.keymaps.set("normal", "f", async () => {
+  if (await forwardYouTubePlayerKey("f")) return;
   glide.hints.show({ auto_activate: false });
 }, { description: "Show page hints without auto-selecting" });
 
@@ -883,12 +929,14 @@ for (const key of "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
 }
 
 glide.keymaps.set("normal", "/", async () => {
+  if (await forwardYouTubePageKey("/")) return;
   await glide.findbar.open();
 }, { description: "Find text in the current page" });
 glide.keymaps.set("normal", "n", async () => {
   await glide.findbar.next_match();
 }, { description: "Find the next page match" });
 glide.keymaps.set("normal", "N", async () => {
+  if (await forwardYouTubePlayerKey("N")) return;
   await glide.findbar.previous_match();
 }, { description: "Find the previous page match" });
 
@@ -897,61 +945,7 @@ const escapeModes: GlideMode[] = [
   "ignore",
   "op-pending",
 ];
-type PopupElement = Element & {
-  state?: string;
-  hidePopup?: () => void;
-  focus?: () => void;
-};
-const popupIsOpen = (panel: PopupElement | null) => Boolean(
-  panel && (
-    panel.hasAttribute("panelopen")
-    || panel.getAttribute("open") === "true"
-    || panel.getAttribute("state") === "open"
-    || panel.state === "open"
-    || (
-      panel.isConnected
-      && !panel.hasAttribute("hidden")
-      && getComputedStyle(panel).visibility !== "hidden"
-      && panel.getClientRects().length > 0
-    )
-  ),
-);
-const toolbarPopupEscapeState = glide.g as typeof glide.g & {
-  larbsToolbarPopupEscapeDetach?: () => void;
-};
-toolbarPopupEscapeState.larbsToolbarPopupEscapeDetach?.();
-const closeToolbarPopupOnEscape = (event: KeyboardEvent) => {
-  if (event.key !== "Escape") return;
-  for (const [id, buttonId] of [
-    ["unified-extensions-panel", "unified-extensions-button"],
-    ["downloadsPanel", "downloads-button"],
-  ]) {
-    const panel = document.getElementById(id) as PopupElement | null;
-    if (!panel || !popupIsOpen(panel)) continue;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const button = document.getElementById(buttonId) as HTMLElement | null;
-    if (button) button.click();
-    else panel.hidePopup?.();
-    return;
-  }
-};
-window.addEventListener("keydown", closeToolbarPopupOnEscape, true);
-toolbarPopupEscapeState.larbsToolbarPopupEscapeDetach = () => {
-  window.removeEventListener("keydown", closeToolbarPopupOnEscape, true);
-};
 glide.keymaps.set(escapeModes, "<Esc>", async () => {
-  for (const [panelId, buttonId] of [
-    ["unified-extensions-panel", "unified-extensions-button"],
-    ["downloadsPanel", "downloads-button"],
-  ]) {
-    const panel = document.getElementById(panelId) as PopupElement | null;
-    if (!panel || !popupIsOpen(panel)) continue;
-    const button = document.getElementById(buttonId) as HTMLElement | null;
-    if (button) button.click();
-    else panel.hidePopup?.();
-    return;
-  }
   if (glide.commandline.is_active()) {
     await glide.commandline.close();
     return;
@@ -974,10 +968,30 @@ glide.keymaps.set(escapeModes, "<Esc>", async () => {
   }
 }, { description: "Close the active popup, page search, hints, or notices" });
 
-// Keep the unified Extensions button available for native action popups.
+// Keep the Extensions action available to its shortcut without showing its
+// toolbar icon. Downloads appear only for active or failed items.
 const unifiedExtensionsButton = document.getElementById("unified-extensions-button");
-unifiedExtensionsButton?.removeAttribute("hidden");
 unifiedExtensionsButton?.setAttribute("tooltiptext", "Extensions");
+const downloadsButton = document.getElementById("downloads-button");
+downloadsButton?.setAttribute("tooltiptext", "Downloads");
+const toolbarControlsReserve = () => {
+  document.documentElement.style.setProperty("--glide-toolbar-controls-reserve", "148px");
+};
+const setToolbarButtonVisible = (button: HTMLElement | null, visible: boolean) => {
+  if (!button) return;
+  if (visible) {
+    button.setAttribute("data-glide-toolbar-visible", "true");
+  } else {
+    button.removeAttribute("data-glide-toolbar-visible");
+  }
+  // Keep native anchors laid out for Firefox popups; CSS blends idle glyphs
+  // into the toolbar without removing either control.
+  if (button.hasAttribute("hidden")) button.removeAttribute("hidden");
+  if (button.hasAttribute("collapsed")) button.removeAttribute("collapsed");
+  toolbarControlsReserve();
+};
+setToolbarButtonVisible(unifiedExtensionsButton, false);
+setToolbarButtonVisible(downloadsButton, false);
 
 // To Google Translate has no toolbar action, but its page command opens this
 // same Google Translate URL. Keep that flow available on Alt+Shift+T.
@@ -993,44 +1007,192 @@ const translateCurrentPage = async () => {
   await browser.tabs.create({ active: true, url: translateUrl.href });
 };
 
-// Keep Firefox's native Downloads control and remove state left by the retired
-// custom progress and result indicators.
-const downloadsButton = document.getElementById("downloads-button");
-const oldDownloadState = glide.g as typeof glide.g & {
+// Use YouTube's page-world player API so playback and its speed UI stay in sync.
+const changeYouTubePlaybackSpeed = async (direction: "increase" | "decrease") => {
+  const tab = await glide.tabs.active();
+  if (!tab.url) return;
+
+  let hostname: string;
+  try {
+    hostname = new URL(tab.url).hostname;
+  } catch {
+    return;
+  }
+  if (!/(^|\.)youtube\.com$/i.test(hostname)) return;
+
+  try {
+    const [injection] = await browser.scripting.executeScript({
+      target: { tabId: tab.id },
+      world: "MAIN",
+      args: [direction],
+      func: (step: "increase" | "decrease") => {
+        const player = document.querySelector("#movie_player") as (HTMLElement & {
+          getPlaybackRate?: () => number;
+          setPlaybackRate?: (rate: number) => void;
+          getAvailablePlaybackRates?: () => number[];
+        }) | null;
+        if (!player?.getPlaybackRate || !player.setPlaybackRate || !player.getAvailablePlaybackRates) {
+          return { ok: false, reason: "YouTube player API unavailable" };
+        }
+
+        const current = player.getPlaybackRate();
+        const rates = player.getAvailablePlaybackRates().slice().sort((a, b) => a - b);
+        const candidates = rates.filter((rate) => step === "increase"
+          ? rate > current + 0.001
+          : rate < current - 0.001);
+        const next = step === "increase"
+          ? candidates[0]
+          : candidates[candidates.length - 1];
+        if (next === undefined) return { ok: true };
+
+        player.setPlaybackRate(next);
+        return { ok: true };
+      },
+    });
+    const result = injection?.result as {
+      ok: boolean;
+      reason?: string;
+    } | undefined;
+    if (!result?.ok) console.warn("YouTube playback speed unavailable", result?.reason);
+  } catch (error) {
+    console.warn("Could not set YouTube playback speed", error);
+  }
+};
+
+glide.keymaps.set(switchModes, "<A-y>", () => changeYouTubePlaybackSpeed("increase"), {
+  description: "Increase YouTube playback speed",
+});
+glide.keymaps.set(switchModes, "<A-u>", () => changeYouTubePlaybackSpeed("decrease"), {
+  description: "Decrease YouTube playback speed",
+});
+
+// Use Firefox's native Downloads button and item state. Keep it visible only
+// while a transfer is active, a failed item needs attention, or its popup is open.
+type DownloadsToolbarRuntime = {
+  activeIds: Set<number>;
+  failedIds: Set<number>;
+  handledDuringInit: Set<number>;
+  initialized: boolean;
+  detachListeners?: () => void;
+  visibilityObserver?: MutationObserver;
+};
+const downloadsGlobals = glide.g as typeof glide.g & {
   larbsDownloadFailure?: { detachListeners?: () => void };
   glideDownloadsVisibilityObserver?: MutationObserver;
+  larbsDownloadsToolbar?: DownloadsToolbarRuntime;
 };
-const previousDownloadFailure = oldDownloadState.larbsDownloadFailure;
-delete oldDownloadState.larbsDownloadFailure;
-oldDownloadState.glideDownloadsVisibilityObserver?.disconnect();
 glide.autocmds.create("ConfigLoaded", () => {
-  previousDownloadFailure?.detachListeners?.();
-});
-downloadsButton?.removeAttribute("hidden");
-downloadsButton?.removeAttribute("collapsed");
-downloadsButton?.setAttribute("tooltiptext", "Downloads");
-downloadsButton?.removeAttribute("data-glide-download-failed");
-downloadsButton?.removeAttribute("data-glide-download-result");
-downloadsButton?.removeAttribute("data-glide-download-active");
-downloadsButton?.removeAttribute("data-glide-download-state");
-downloadsButton?.removeAttribute("data-glide-download-complete");
-downloadsButton?.removeAttribute("data-glide-download-indeterminate");
-downloadsButton?.removeAttribute("data-glide-download-paused");
-downloadsButton?.style.removeProperty("--glide-download-progress");
-downloadsButton?.querySelectorAll(".glide-download-indicator-label, .glide-download-error-badge")
-  .forEach((indicator) => indicator.remove());
-if (downloadsButton) {
-  const keepDownloadsVisible = () => {
-    downloadsButton.removeAttribute("hidden");
-    downloadsButton.removeAttribute("collapsed");
+  // Retire handlers from older versions before attaching the current runtime.
+  downloadsGlobals.larbsDownloadFailure?.detachListeners?.();
+  downloadsGlobals.larbsDownloadFailure = undefined;
+  const previousDownloadsToolbar = downloadsGlobals.larbsDownloadsToolbar;
+  if (previousDownloadsToolbar?.detachListeners) {
+    previousDownloadsToolbar.detachListeners();
+  } else {
+    downloadsGlobals.glideDownloadsVisibilityObserver?.disconnect();
+  }
+  downloadsGlobals.glideDownloadsVisibilityObserver = undefined;
+  downloadsButton?.removeAttribute("data-glide-download-failed");
+  downloadsButton?.removeAttribute("data-glide-download-active");
+  downloadsButton?.removeAttribute("data-glide-download-error");
+  downloadsButton?.removeAttribute("data-glide-download-result");
+  downloadsButton?.removeAttribute("data-glide-download-state");
+  downloadsButton?.removeAttribute("data-glide-download-complete");
+  downloadsButton?.removeAttribute("data-glide-download-indeterminate");
+  downloadsButton?.removeAttribute("data-glide-download-paused");
+  downloadsButton?.style.removeProperty("--glide-download-progress");
+  downloadsButton?.querySelectorAll(".glide-download-indicator-label, .glide-download-error-badge")
+    .forEach((indicator) => indicator.remove());
+
+  const downloadsToolbar: DownloadsToolbarRuntime = {
+    activeIds: new Set(),
+    failedIds: new Set(),
+    handledDuringInit: new Set(),
+    initialized: false,
   };
-  const downloadsVisibilityObserver = new MutationObserver(keepDownloadsVisible);
-  oldDownloadState.glideDownloadsVisibilityObserver = downloadsVisibilityObserver;
-  downloadsVisibilityObserver.observe(downloadsButton, {
-    attributes: true,
-    attributeFilter: ["hidden", "collapsed"],
+  downloadsGlobals.larbsDownloadsToolbar = downloadsToolbar;
+  const renderDownloadsButton = () => {
+    const hasActive = downloadsToolbar.activeIds.size > 0;
+    const hasFailure = downloadsToolbar.failedIds.size > 0;
+    downloadsButton?.setAttribute("data-glide-download-active", String(hasActive));
+    downloadsButton?.setAttribute("data-glide-download-error", String(hasFailure));
+    setToolbarButtonVisible(downloadsButton, hasActive || hasFailure);
+  };
+  const setDownloadItemState = (item: Browser.Downloads.DownloadItem) => {
+    if (item.state === "in_progress") {
+      downloadsToolbar.activeIds.add(item.id);
+      downloadsToolbar.failedIds.delete(item.id);
+    } else {
+      downloadsToolbar.activeIds.delete(item.id);
+      if (item.state === "interrupted" && item.error !== "USER_CANCELED") {
+        downloadsToolbar.failedIds.add(item.id);
+      } else {
+        downloadsToolbar.failedIds.delete(item.id);
+      }
+    }
+  };
+  const onDownloadCreated = (item: Browser.Downloads.DownloadItem) => {
+    if (!downloadsToolbar.initialized) downloadsToolbar.handledDuringInit.add(item.id);
+    setDownloadItemState(item);
+    renderDownloadsButton();
+  };
+  const onDownloadChanged = (delta: Browser.Downloads.OnChangedDownloadDeltaType) => {
+    if (!downloadsToolbar.initialized) downloadsToolbar.handledDuringInit.add(delta.id);
+    if (delta.state?.current === "in_progress") {
+      downloadsToolbar.activeIds.add(delta.id);
+      downloadsToolbar.failedIds.delete(delta.id);
+    } else if (delta.state?.current === "complete") {
+      downloadsToolbar.activeIds.delete(delta.id);
+      downloadsToolbar.failedIds.delete(delta.id);
+    } else if (delta.state?.current === "interrupted") {
+      downloadsToolbar.activeIds.delete(delta.id);
+      if (delta.error?.current !== "USER_CANCELED") downloadsToolbar.failedIds.add(delta.id);
+      else downloadsToolbar.failedIds.delete(delta.id);
+    } else if (delta.error?.current) {
+      downloadsToolbar.failedIds.add(delta.id);
+    }
+    renderDownloadsButton();
+  };
+  const onDownloadErased = (downloadId: number) => {
+    if (!downloadsToolbar.initialized) downloadsToolbar.handledDuringInit.add(downloadId);
+    downloadsToolbar.activeIds.delete(downloadId);
+    downloadsToolbar.failedIds.delete(downloadId);
+    renderDownloadsButton();
+  };
+  browser.downloads.onCreated.addListener(onDownloadCreated);
+  browser.downloads.onChanged.addListener(onDownloadChanged);
+  browser.downloads.onErased.addListener(onDownloadErased);
+  downloadsToolbar.detachListeners = () => {
+    browser.downloads.onCreated.removeListener(onDownloadCreated);
+    browser.downloads.onChanged.removeListener(onDownloadChanged);
+    browser.downloads.onErased.removeListener(onDownloadErased);
+    downloadsToolbar.visibilityObserver?.disconnect();
+  };
+  if (downloadsButton) {
+    downloadsToolbar.visibilityObserver = new MutationObserver(renderDownloadsButton);
+    downloadsToolbar.visibilityObserver.observe(downloadsButton, {
+      attributes: true,
+      attributeFilter: ["hidden", "collapsed"],
+    });
+  }
+  renderDownloadsButton();
+  void Promise.all([
+    browser.downloads.search({ state: "in_progress" }),
+    browser.downloads.search({ state: "interrupted" }),
+  ]).then(([activeItems, interruptedItems]) => {
+    if (downloadsGlobals.larbsDownloadsToolbar !== downloadsToolbar) return;
+    for (const item of [...activeItems, ...interruptedItems]) {
+      if (!downloadsToolbar.handledDuringInit.has(item.id)) setDownloadItemState(item);
+    }
+    downloadsToolbar.handledDuringInit.clear();
+    downloadsToolbar.initialized = true;
+    renderDownloadsButton();
+  }).catch((error) => {
+    if (downloadsGlobals.larbsDownloadsToolbar !== downloadsToolbar) return;
+    downloadsToolbar.initialized = true;
+    console.warn("Could not initialize the Downloads toolbar state", error);
   });
-}
+});
 
 // Label and distinguish screen-sharing sources; Firefox builds these options
 // lazily, and type glyphs remain visible even when a platform icon fails.
@@ -1202,7 +1364,10 @@ const openNewTabAddress = async () => {
 glide.keymaps.set("normal", "O", openNewTabAddress, {
   description: "Open address/search bar in a new tab",
 });
-glide.keymaps.set("normal", "t", openNewTabAddress, {
+glide.keymaps.set("normal", "t", async () => {
+  if (await forwardYouTubePlayerKey("t")) return;
+  await openNewTabAddress();
+}, {
   description: "New tab focused on address/search",
 });
 glide.keymaps.set("normal", "T", async () => {
@@ -1213,90 +1378,52 @@ glide.keymaps.set(switchModes, "<A-s>", async () => {
   await browser.tabs.create({ active: true, url: "about:preferences" });
 }, { description: "Open browser settings" });
 
-const waitForPopupShown = (panelId: string, timeoutMs = 4000) => {
-  const panel = document.getElementById(panelId) as PopupElement | null;
-  if (popupIsOpen(panel)) return Promise.resolve(false);
-
-  return new Promise<boolean>((resolve) => {
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    let observer: MutationObserver | undefined;
-    const cleanup = () => {
-      if (timeout !== undefined) clearTimeout(timeout);
-      observer?.disconnect();
-      document.removeEventListener("popupshown", onPopupShown, true);
-    };
-    const checkOpen = () => {
-      const currentPanel = document.getElementById(panelId) as PopupElement | null;
-      if (!popupIsOpen(currentPanel)) return;
-      cleanup();
-      resolve(true);
-    };
-    const onPopupShown = () => {
-      checkOpen();
-    };
-    document.addEventListener("popupshown", onPopupShown, true);
-    observer = new MutationObserver(checkOpen);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["hidden", "open", "panelopen", "state"],
-      childList: true,
-      subtree: true,
-    });
-    checkOpen();
-    const checkFrame = () => {
-      if (popupIsOpen(document.getElementById(panelId) as PopupElement | null)) {
-        checkOpen();
-        return;
-      }
-      if (timeout !== undefined) requestAnimationFrame(checkFrame);
-    };
-    requestAnimationFrame(checkFrame);
-    timeout = setTimeout(() => {
-      cleanup();
-      resolve(false);
-    }, timeoutMs);
-  });
-};
-
-const focusToolbarPopup = (panelId: string) => {
-  const panel = document.getElementById(panelId) as PopupElement | null;
-  if (!panel) return;
-
-  const onPanelEscape: EventListener = (event) => {
-    if (!(event instanceof KeyboardEvent) || event.key !== "Escape" || !panel.hidePopup) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    panel.hidePopup();
-  };
-  panel.addEventListener("keydown", onPanelEscape, true);
-  panel.addEventListener("popuphidden", () => {
-    panel.removeEventListener("keydown", onPanelEscape, true);
-  }, { once: true });
-
-  const focusTarget = panel.querySelector<HTMLElement>(
-    ".unified-extensions-item-menu-button, #downloadsListBox, #downloadsHistory, button:not([disabled]), [tabindex]:not([tabindex='-1'])",
+let toolbarPopupOpenTimer: ReturnType<typeof setTimeout> | undefined;
+const toolbarPopupIsOpen = (panelId: string) => {
+  const panel = document.getElementById(panelId);
+  return panel !== null && (
+    panel.hasAttribute("panelopen")
+    || panel.getAttribute("state") === "open"
+    || (
+      !panel.hasAttribute("hidden")
+      && getComputedStyle(panel).visibility !== "hidden"
+      && panel.getClientRects().length > 0
+    )
   );
-  (focusTarget ?? panel).focus?.();
+};
+const anyToolbarPopupIsOpen = () =>
+  toolbarPopupIsOpen("unified-extensions-panel") || toolbarPopupIsOpen("downloadsPanel");
+const openToolbarPopupByHint = (selector: string) => {
+  // Wait for Alt to be released, then activate the native toolbar control
+  // directly. Avoid routing through the command line, which drops popup focus.
+  if (toolbarPopupOpenTimer) clearTimeout(toolbarPopupOpenTimer);
+  toolbarPopupOpenTimer = setTimeout(() => {
+    toolbarPopupOpenTimer = undefined;
+    const targetPanel = selector.includes("unified-extensions")
+      ? "unified-extensions-panel"
+      : "downloadsPanel";
+    const openTargetPopup = () => glide.hints.show({
+      location: "browser-ui",
+      selector,
+      auto_activate: "always",
+    });
+
+    if (toolbarPopupIsOpen(targetPanel)) {
+      void glide.keys.send("<Escape>", { skip_mappings: true });
+      return;
+    }
+    if (anyToolbarPopupIsOpen()) {
+      void glide.keys.send("<Escape>", { skip_mappings: true }).then(() => {
+        setTimeout(openTargetPopup, 100);
+      });
+      return;
+    }
+    openTargetPopup();
+  }, 250);
 };
 
-const showToolbarPopupWithHint = async (buttonId: string, panelId: string) => {
-  const popupShown = waitForPopupShown(panelId);
-  glide.hints.show({
-    location: "browser-ui",
-    selector: `#${buttonId}`,
-    auto_activate: "always",
-  });
-  const opened = await popupShown;
-  if (!opened) return;
-
-  focusToolbarPopup(panelId);
-  const button = document.getElementById(buttonId);
-  button?.setAttribute("data-glide-keyboard-highlight", "true");
-  setTimeout(() => button?.removeAttribute("data-glide-keyboard-highlight"), 1200);
-};
-
-glide.keymaps.set(switchModes, "<A-e>", async () => {
-  await showToolbarPopupWithHint("unified-extensions-button", "unified-extensions-panel");
+glide.keymaps.set(switchModes, "<A-e>", () => {
+  openToolbarPopupByHint("#unified-extensions-button");
 }, { description: "Open attached Extensions panel" });
 glide.keymaps.set(switchModes, "<A-S-e>", toggleExtensionPicker, {
   description: "Toggle the text-based extension picker",
@@ -1321,9 +1448,30 @@ glide.keymaps.set(switchModes, "<A-b>", async () => {
 glide.keymaps.set(switchModes, "<A-S-d>", async () => {
   await browser.tabs.create({ active: true, url: "about:downloads" });
 }, { description: "Open Downloads page" });
-glide.keymaps.set(switchModes, "<A-d>", async () => {
-  await showToolbarPopupWithHint("downloads-button", "downloadsPanel");
+glide.keymaps.set(switchModes, "<A-d>", () => {
+  openToolbarPopupByHint("#downloads-button");
 }, { description: "Open Downloads popup" });
+
+// Key events keep arriving at the browser chrome while a native panel owns
+// focus. Intercept these two shortcuts there so they can close or switch it.
+const toolbarPopupHotkeyRuntime = glide.g as typeof glide.g & {
+  larbsToolbarPopupHotkeyDetach?: () => void;
+};
+toolbarPopupHotkeyRuntime.larbsToolbarPopupHotkeyDetach?.();
+const handleToolbarPopupHotkey: EventListener = (rawEvent) => {
+  if (!(rawEvent instanceof KeyboardEvent)) return;
+  const event = rawEvent;
+  if (!event.altKey || event.ctrlKey || event.metaKey || !anyToolbarPopupIsOpen()) return;
+  const key = event.key.toLowerCase();
+  if (key !== "e" && key !== "d") return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  openToolbarPopupByHint(key === "e" ? "#unified-extensions-button" : "#downloads-button");
+};
+window.addEventListener("keydown", handleToolbarPopupHotkey, true);
+toolbarPopupHotkeyRuntime.larbsToolbarPopupHotkeyDetach = () => {
+  window.removeEventListener("keydown", handleToolbarPopupHotkey, true);
+};
 glide.keymaps.set(switchModes, "<A-c>", "config_edit", {
   description: "Edit Glide config",
 });
@@ -1864,6 +2012,58 @@ glide.keymaps.set(switchModes, "<A-S-m>", async () => {
 
 glide.keymaps.set("command", "<C-j>", "commandline_focus_next");
 glide.keymaps.set("command", "<C-k>", "commandline_focus_back");
+
+// YouTube owns `m` for mute and Space for playback. Scope native passthrough
+// to its tab, duplicating the existing mark and leader sequences locally so
+// those prefixes still work without stealing the media keys elsewhere.
+const youtubeBufferMappings = [
+  "m",
+  ...Array.from("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", (key) => `m${key}`),
+  "<Space>",
+  "<leader>v",
+  "<leader>V",
+  "<leader>u",
+];
+const clearYouTubeBufferMappings = () => {
+  for (const lhs of youtubeBufferMappings) {
+    glide.keymaps.del("normal", lhs, { buffer: true });
+  }
+};
+const syncYouTubeBufferMappings = async (tabId: number, url: string) => {
+  const active = await glide.tabs.active();
+  if (active.id !== tabId) return;
+
+  clearYouTubeBufferMappings();
+  if (!isYouTubeUrl(url)) return;
+
+  glide.keymaps.set("normal", "m", async () => {
+    await forwardYouTubePlayerKey("m");
+  }, { buffer: true, description: "YouTube mute when its player is focused" });
+  for (const key of "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") {
+    glide.keymaps.set("normal", `m${key}` as `m${string}`, async () => {
+      await saveScrollMark(key);
+    }, { buffer: true, description: `Save scroll position as ${key}` });
+  }
+  glide.keymaps.set("normal", "<Space>", async () => {
+    await glide.keys.send("<Space>", { skip_mappings: true });
+  }, { buffer: true, description: "Pass Space to YouTube or the page" });
+  glide.keymaps.set("normal", "<leader>v", splitCurrentPage, { buffer: true });
+  glide.keymaps.set("normal", "<leader>V", splitWithExistingTab, { buffer: true });
+  glide.keymaps.set("normal", "<leader>u", unsplitCurrentPage, { buffer: true });
+};
+
+glide.autocmds.create("UrlEnter", /.*/, ({ tab_id, url }) => {
+  void syncYouTubeBufferMappings(tab_id, url).catch((error) => {
+    console.debug("Could not sync YouTube keyboard shortcuts", error);
+  });
+});
+glide.autocmds.create("ConfigLoaded", () => {
+  void glide.tabs.active().then((tab) => {
+    return syncYouTubeBufferMappings(tab.id, tab.url ?? "");
+  }).catch((error) => {
+    console.debug("Could not initialize YouTube keyboard shortcuts", error);
+  });
+});
 
 void glide.fs.read("zen-theme.css", "utf8").then(
   (styles) => glide.styles.add(styles, { id: "larbs-zen-migration", overwrite: true }),

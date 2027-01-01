@@ -285,6 +285,7 @@ static const Key keys[] = {
 	{ MODKEY|ShiftMask,	XK_F10,        spawn,                  {.v = (const char*[]){ "power-mode", "cycle", NULL } } },
 	{ MODKEY,			XK_F11,        spawn,                  {.v = (const char*[]){ "camview", NULL } } },
 	{ MODKEY|ShiftMask, XK_F11,        spawn,                  SHCMD("nightlight toggle && pkill -RTMIN+24 dwmblocks") },
+	{ MODKEY|ControlMask, XK_F11,      spawn,                  {.v = (const char*[]){ "cam-mirror", "toggle", NULL } } },
 	{ MODKEY,			XK_F12,        spawn,                  SHCMD("remaps") },
 	{ MODKEY|ShiftMask,		XK_space,      togglefloating,         {0} },
 

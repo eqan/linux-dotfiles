@@ -121,27 +121,36 @@ letters and persist across browser restarts.
 | Shortcut | Action |
 | --- | --- |
 | `Alt+s` | Open settings |
-| `Alt+e` | Open the attached Extensions menu and focus its first row |
+| `Alt+e` | Toggle the attached Extensions menu |
 | `Alt+Shift+e` | Open the text-based extension settings picker |
 | `Alt+Ctrl+e` | Open the full Add-ons Manager |
 | `Alt+h` | Toggle History |
 | `Alt+Shift+h` | Open the History Library |
 | `Alt+b` | Toggle Bookmarks |
-| `Alt+d` | Open and focus the Downloads popup |
+| `Alt+d` | Toggle the Downloads popup |
 | `Alt+Shift+d` | Open the Downloads page |
+| `Alt+y` / `Alt+u` | Increase / decrease YouTube playback speed by one available step |
 | `Alt+c` | Edit the Glide config |
 | `Esc` | Close the active search, hint, command, or notification popup |
 
-The attached Extensions menu opens an extension's native popup over the
-current page. Use `j` / `k` or Up/Down to move between extensions, `Enter` to
-open the selected action, and Tab to reach its three-dot menu. `Alt+e` also
-highlights the toolbar button. The text-based picker uses `Ctrl+j` / `Ctrl+k`
-to move through extensions and Enter to select one.
+These speed shortcuts act only on `youtube.com`, follow the active player's
+available rates, and stop at its minimum and maximum speeds.
+Click the YouTube player once to focus it. In that focused player Glide passes
+YouTube's `j` / `k` / `m`, `f`, `i`, `t`, `Space`, and `Shift+n` shortcuts
+through; `/` goes to YouTube search. Outside the player, Glide keeps its page
+scrolling, hints, and normal browser actions.
 
-Downloads use Firefox's native progress indicator and download states, with
-blue success and red warning accents. The search field leaves room for the
-page action and Downloads control. Pressing Alt alone does not reveal the
-Firefox menu bar.
+The Extensions toolbar icon stays hidden; `Alt+e` opens its native panel
+directly. Use `j` / `k` or Up/Down to move between
+extensions, `Enter` to open the selected action, and Tab to reach its three-dot
+menu. The text-based picker uses `Ctrl+j` / `Ctrl+k` and Enter.
+
+The Downloads icon stays hidden while idle, appears during transfers with
+Firefox's native progress indicator, and hides after successful completion.
+Failed downloads keep it visible with a red accent until the failed item is
+removed. `Alt+e` and `Alt+d` close the other toolbar popup before opening
+theirs, so only one menu is open at a time. Pressing Alt alone does not reveal
+the Firefox menu bar.
 
 Glide is documented by its project as alpha. Bootstrap removes the Zen package
 but keeps its profile data as a rollback copy; Glide is the active browser.

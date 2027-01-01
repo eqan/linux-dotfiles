@@ -1,0 +1,46 @@
+#!/bin/sh
+# Build a tiny on-demand camera mirror controller against Insta360's official
+# Linux UVC SDK. The SDK is fetched from a pinned upstream commit and verified.
+
+set -eu
+
+home=${HOME:?HOME is not set}
+repo_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+source_file="$repo_dir/.local/src/cam-mirror/cam-mirror.cpp"
+sdk_commit=2dd2c78186b0335a530042ae49accbef249d6a95
+sdk_root="$home/.local/opt/insta360-link-sdk"
+include_dir="$sdk_root/include"
+lib_dir="$sdk_root/lib"
+mkdir -p "$include_dir" "$lib_dir" "$home/.local/bin"
+
+fetch_verified() {
+	url=$1
+	sha=$2
+	destination=$3
+	tmp=$(mktemp "$sdk_root/.download.XXXXXX")
+	trap 'rm -f "$tmp"' EXIT HUP INT TERM
+	curl --proto '=https' --tlsv1.2 -fsSL "$url" -o "$tmp"
+	printf '%s  %s\n' "$sha" "$tmp" | sha256sum -c - >/dev/null
+	install -m 644 "$tmp" "$destination"
+	rm -f "$tmp"
+	trap - EXIT HUP INT TERM
+}
+
+base="https://raw.githubusercontent.com/Insta360Develop/Link-SDK/$sdk_commit/UVCCamera_Linux"
+fetch_verified "$base/include/uvc_camera.h" \
+	b0630e9f3ec5e60329a63be0761d62a193b694769f40d7cc44f20425ec466a3b \
+	"$include_dir/uvc_camera.h"
+fetch_verified "$base/include/uvc_common.h" \
+	cc4b11374676b37a75ed5f0f4a095191b1e5c11dd7dc537a0129aab982006848 \
+	"$include_dir/uvc_common.h"
+fetch_verified "$base/bin/libUVCCamera.so" \
+	1caf4198fc10f8f16ace1f93263fa8627f7cfb60902688549faac48863798061 \
+	"$lib_dir/libUVCCamera.so"
+
+build=$(mktemp "$home/.local/bin/.cam-mirrorctl.XXXXXX")
+trap 'rm -f "$build"' EXIT HUP INT TERM
+c++ -std=c++17 -O2 -I"$include_dir" "$source_file" \
+	-L"$lib_dir" -Wl,-rpath,"$lib_dir" -lUVCCamera -o "$build"
+install -m 755 "$build" "$home/.local/bin/cam-mirrorctl"
+rm -f "$build"
+trap - EXIT HUP INT TERM
